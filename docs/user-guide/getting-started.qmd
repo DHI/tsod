@@ -48,7 +48,13 @@ Every detector needs a [](`pandas.DatetimeIndex`), [](`pandas.TimedeltaIndex`) o
 
 Detectors that compare neighbouring points also need the index sorted in increasing order and raise `UnsortedIndexError` otherwise. Only `RangeDetector` accepts data in any order.
 
-`DiffDetector`, `RollingStandardDeviationDetector`, `ConstantValueDetector` and `HampelDetector` count data points rather than time, so they assume evenly spaced data. They warn with `UnevenSpacingWarning` when the steps between timestamps differ by more than 1 second (for a numeric index: when the steps are not equal), for example when timestamps are missing. Consider resampling such data first. `GradientDetector` and `ConstantGradientDetector` use the time between points and accept uneven spacing.
+`DiffDetector`, `RollingStandardDeviationDetector`, `ConstantValueDetector` and `HampelDetector` count data points rather than time, so they require evenly spaced data: every step between index values must be exactly equal. Missing samples, repeated timestamps and clock jitter all raise `UnevenSpacingError`; a float index may differ from an exact grid only by rounding error. Resample such data to a fixed step first, which leaves NaN where samples are missing:
+
+```python
+data = data.resample("10min").mean()
+```
+
+`GradientDetector` and `ConstantGradientDetector` use the time between points and accept uneven spacing.
 
 
 Saving and loading
