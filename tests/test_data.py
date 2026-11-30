@@ -3,7 +3,6 @@ import pandas as pd
 import pytest
 
 from tsod.data import (
-    STEP_RATIO,
     EvenlySpacedData,
     SeriesData,
     SortedData,
@@ -35,36 +34,49 @@ def test_duplicate_timestamps_are_sorted_but_uneven():
     assert type(categorize(frame(index))) is SortedData
 
 
-# These tests follow STEP_RATIO, so changing its value needs no change here.
-def hourly_with_last_step_scaled_by(ratio):
-    index = pd.date_range("2020", periods=4, freq="1h")
-    last = index[-2] + ratio * pd.Timedelta(hours=1)
-    return index[:-1].append(pd.DatetimeIndex([last]))
-
-
-@pytest.mark.parametrize("ratio", [1 - STEP_RATIO / 2, 1 + STEP_RATIO / 2])
-def test_step_within_step_ratio_of_the_median_is_even(ratio):
-    index = hourly_with_last_step_scaled_by(ratio)
-    assert type(categorize(frame(index))) is EvenlySpacedData
-
-
-@pytest.mark.parametrize("ratio", [1 - 2 * STEP_RATIO, 1 + 2 * STEP_RATIO])
-def test_step_beyond_step_ratio_of_the_median_is_uneven(ratio):
-    index = hourly_with_last_step_scaled_by(ratio)
-    assert type(categorize(frame(index))) is SortedData
-
-
 def test_missing_sample_is_uneven():
     index = pd.Index([0.0, 1.0, 2.0, 4.0, 5.0])
     assert type(categorize(frame(index))) is SortedData
 
 
-def test_step_ratio_is_independent_of_sampling_rate():
-    jittered = np.array([0.0, 1.0, 2.1, 3.0, 4.0])
-    daily = pd.Timestamp("2020") + pd.to_timedelta(jittered, unit="D")
-    secondly = pd.Timestamp("2020") + pd.to_timedelta(jittered, unit="s")
-    assert type(categorize(frame(daily))) is EvenlySpacedData
-    assert type(categorize(frame(secondly))) is EvenlySpacedData
+@pytest.mark.parametrize("jitter", ["1ns", "-1ns", "1s"])
+def test_any_jitter_in_a_time_index_is_uneven(jitter):
+    index = pd.date_range("2020", periods=5, freq="10min", unit="ns")
+    jittered = index.insert(2, index[2] + pd.Timedelta(jitter)).delete(3)
+    assert type(categorize(frame(jittered))) is SortedData
+
+
+def test_calendar_months_are_uneven():
+    index = pd.date_range("2020", periods=4, freq="MS")
+    assert type(categorize(frame(index))) is SortedData
+
+
+@pytest.mark.parametrize(
+    "index",
+    [
+        pd.Index(np.arange(0, 10, 0.1)),
+        pd.Index(np.linspace(0, 1, 101)),
+        pd.Index(1e6 + np.arange(0, 10, 0.1)),
+    ],
+    ids=["arange", "linspace", "large-offset"],
+)
+def test_float_rounding_in_the_index_is_even(index):
+    assert type(categorize(frame(index))) is EvenlySpacedData
+
+
+def test_float_jitter_beyond_rounding_is_uneven():
+    index = pd.Index([0.0, 1.0, 2.000001, 3.0, 4.0])
+    assert type(categorize(frame(index))) is SortedData
+
+
+def test_integer_index_with_equal_steps_is_even():
+    index = pd.Index([10, 20, 30, 40])
+    assert type(categorize(frame(index))) is EvenlySpacedData
+
+
+def test_constant_float_index_is_uneven():
+    index = pd.Index([1.0, 1.0, 1.0])
+    assert type(categorize(frame(index))) is SortedData
 
 
 def test_categories_are_a_hierarchy():

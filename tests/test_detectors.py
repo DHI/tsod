@@ -266,6 +266,8 @@ def test_combined_detector():
         parse_dates=True,
         index_col=0,
     )
+    # The logger clock drifts by a minute; ConstantValueDetector needs exact steps.
+    df.index = df.index.round("h")
     combined = CombinedDetector(
         [
             ConstantValueDetector(),

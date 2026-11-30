@@ -23,16 +23,13 @@ import pandas as pd
 
 from .custom_exceptions import UnsupportedIndexError
 
-STEP_RATIO = 0.25
-"""Largest relative deviation of a step from the median step for the index to
-count as evenly spaced: every step must lie strictly between
-``(1 - STEP_RATIO)`` and ``(1 + STEP_RATIO)`` times the median step.
+FLOAT_TOLERANCE = 1e-9
+"""Relative tolerance for a float index to count as evenly spaced.
 
-Detectors that need evenly spaced data count points, so what matters is that
-each step covers one sampling period. Jitter within this band leaves that
-intact; a missing or repeated sample (a step of about 2 or 0 times the median)
-does not. The band is relative, so the same rule holds at any sampling rate and
-for every index type."""
+Evenly spaced means every step is exactly equal. A float index built as
+``np.arange(0, 10, 0.1)`` still has steps that differ in the last digits, so a
+float index only has to lie within this tolerance of an exact grid. Datetime,
+timedelta and integer indexes have to match exactly."""
 
 
 def _is_time_index(index: pd.Index) -> bool:
@@ -66,20 +63,30 @@ class SeriesData:
         return self.frame.index.is_monotonic_increasing
 
     def _is_evenly_spaced(self) -> bool:
-        """Whether every step of the index is within `STEP_RATIO` of the median step.
+        """Whether every step of the index is equal and non-zero.
 
+        A float index may deviate from an exact grid by `FLOAT_TOLERANCE`.
         Checks spacing only, not order: a decreasing index with equal steps is
         evenly spaced.
         """
         index = self.frame.index
         if len(index) < 3:
             return True
-        values = index.asi8 if _is_time_index(index) else index.to_numpy(float)
+        if index.dtype.kind == "f":
+            values = index.to_numpy()
+            step = (values[-1] - values[0]) / (len(values) - 1)
+            grid = values[0] + step * np.arange(len(values))
+            return bool(step != 0) and bool(
+                np.allclose(
+                    values,
+                    grid,
+                    rtol=FLOAT_TOLERANCE,
+                    atol=FLOAT_TOLERANCE * abs(step),
+                )
+            )
+        values = index.asi8 if _is_time_index(index) else index.to_numpy()
         steps = np.diff(values)
-        median = np.median(steps)
-        if median == 0:
-            return False
-        return bool(np.all(np.abs(steps / median - 1) < STEP_RATIO))
+        return bool(steps[0] != 0) and bool(np.all(steps == steps[0]))
 
 
 class SortedData(SeriesData):
@@ -87,7 +94,7 @@ class SortedData(SeriesData):
 
 
 class EvenlySpacedData(SortedData):
-    """Sorted data whose index steps are equal, within `STEP_RATIO`."""
+    """Sorted data whose index steps are all equal (see `FLOAT_TOLERANCE`)."""
 
 
 def categorize(frame: pd.DataFrame) -> SeriesData:

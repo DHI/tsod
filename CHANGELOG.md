@@ -10,7 +10,7 @@
 ### Changed
 - **Breaking:** every detector raises `UnsupportedIndexError` unless the index is a DatetimeIndex, TimedeltaIndex or numeric index.
 - **Breaking:** every detector except `RangeDetector` raises `UnsortedIndexError` for an index not sorted in increasing order, e.g. after `pd.concat` without `ignore_index=True`.
-- **Breaking:** Diff, RollingStd, ConstantValue and Hampel detectors count data points and raise `UnevenSpacingError` for unevenly spaced data, e.g. with missing samples. The message suggests resampling to the median step.
+- **Breaking:** Diff, RollingStd, ConstantValue and Hampel detectors count data points and raise `UnevenSpacingError` unless every index step is exactly equal, so missing samples and timestamp jitter both raise (a float index may deviate by rounding error). The message suggests resampling to the median step.
 - numba is imported defensively: tsod can be imported and used without numba installed, and only `HampelDetector.detect()` requires it (raises `ImportError` with an installation hint). numba remains a default dependency, so standard installs are unaffected.
 
 ## [0.3.0] - 2026-02-04
