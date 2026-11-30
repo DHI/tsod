@@ -15,7 +15,7 @@ from tsod import (
     RollingStandardDeviationDetector,
 )
 from tsod.custom_exceptions import (
-    UnevenSpacingWarning,
+    UnevenSpacingError,
     UnsortedIndexError,
     UnsupportedIndexError,
 )
@@ -41,22 +41,25 @@ def name(detector):
 
 
 @pytest.mark.parametrize("detector", EVEN_SPACING, ids=name)
-def test_point_counting_detectors_warn_on_uneven_data(detector):
-    with pytest.warns(UnevenSpacingWarning, match=name(detector)):
+def test_point_counting_detectors_raise_on_uneven_data(detector):
+    with pytest.raises(UnevenSpacingError, match=name(detector)):
         detector.detect(uneven_data)
 
 
-def test_uneven_spacing_warning_points_at_the_caller():
-    with pytest.warns(UnevenSpacingWarning) as record:
+def test_uneven_spacing_error_suggests_resampling_at_the_median_step():
+    with pytest.raises(UnevenSpacingError, match=r'data\.resample\("10min"\)'):
         DiffDetector().detect(uneven_data)
-    assert record[0].filename == __file__
 
 
-def test_detector_still_runs_after_uneven_spacing_warning():
-    with pytest.warns(UnevenSpacingWarning):
-        result = DiffDetector().detect(uneven_data)
-    expected = DiffDetector().detect(uneven_data.reset_index(drop=True))
-    np.testing.assert_array_equal(result.to_numpy(), expected.to_numpy())
+def test_uneven_spacing_error_on_numeric_index_suggests_interpolating():
+    data = pd.Series(np.arange(4.0), index=[0.0, 1.0, 2.0, 4.0])
+    with pytest.raises(UnevenSpacingError, match="interpolating"):
+        DiffDetector().detect(data)
+
+
+def test_resampled_data_is_accepted():
+    resampled = uneven_data.resample("10min").mean()
+    DiffDetector().detect(resampled)
 
 
 @pytest.mark.parametrize("detector", ANY_SPACING + [RangeDetector()], ids=name)
@@ -88,7 +91,7 @@ def test_combined_detector_leaves_requirements_to_its_detectors():
     combined = CombinedDetector([RangeDetector(), DiffDetector()])
     with pytest.raises(UnsortedIndexError, match="DiffDetector"):
         combined.detect(unsorted_data)
-    with pytest.warns(UnevenSpacingWarning, match="DiffDetector"):
+    with pytest.raises(UnevenSpacingError, match="DiffDetector"):
         combined.detect(uneven_data)
 
 
@@ -100,3 +103,11 @@ def test_combined_detector_leaves_requirements_to_its_detectors():
 def test_fit_checks_requirements_too(detector):
     with pytest.raises(UnsortedIndexError):
         detector.fit(unsorted_data)
+
+
+@pytest.mark.parametrize(
+    "detector", [DiffDetector(), RollingStandardDeviationDetector()], ids=name
+)
+def test_fit_raises_on_uneven_data(detector):
+    with pytest.raises(UnevenSpacingError):
+        detector.fit(uneven_data)

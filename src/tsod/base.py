@@ -2,7 +2,6 @@ from abc import ABC, abstractmethod
 import functools
 import typing
 from typing import Union, overload
-import warnings
 from typing_extensions import Self
 
 from pathlib import Path
@@ -11,11 +10,11 @@ import joblib
 import pandas as pd
 
 from .custom_exceptions import (
-    UnevenSpacingWarning,
+    UnevenSpacingError,
     UnsortedIndexError,
     WrongInputDataTypeError,
 )
-from .data import EvenlySpacedData, SeriesData, SortedData, categorize
+from .data import SeriesData, SortedData, categorize
 
 
 def load(path: Union[str, Path]):
@@ -48,6 +47,17 @@ def _accepted_data_type(method) -> type | None:
     return None
 
 
+def _resample_hint(index: pd.Index) -> str:
+    """Suggest how to make `index` evenly spaced, using its median step."""
+    if isinstance(index, (pd.DatetimeIndex, pd.TimedeltaIndex)):
+        step = index.to_series().diff().median()
+        if step > pd.Timedelta(0):
+            freq = pd.tseries.frequencies.to_offset(step).freqstr
+            return f'e.g. with data.resample("{freq}").mean()'
+        return 'e.g. with data.resample("10min").mean()'
+    return "e.g. by interpolating onto an evenly spaced index"
+
+
 class Detector(ABC):
     """Base class for detectors.
 
@@ -55,8 +65,8 @@ class Detector(ABC):
     data they need with the type hint of `data`: `SeriesData`, `SortedData` or
     `EvenlySpacedData` (see `tsod.data`). `fit()` and `detect()` categorize the
     input and check it against that hint: they raise `UnsortedIndexError` for
-    unsorted data when sorted data is required, and warn with
-    `UnevenSpacingWarning` when evenly spaced data is required but not given.
+    unsorted data when sorted data is required, and `UnevenSpacingError` for
+    unevenly spaced data when evenly spaced data is required.
     """
 
     def fit(self, data: Union[pd.Series, pd.DataFrame]) -> Self:
@@ -166,15 +176,13 @@ class Detector(ABC):
                 f"{type(self).__name__} requires an index sorted in increasing "
                 "order. Sort the data first, e.g. with data.sort_index()."
             )
-        if issubclass(accepted, EvenlySpacedData):
-            warnings.warn(
-                f"{type(self).__name__} counts data points and assumes evenly "
-                "spaced data, but the index steps differ. Results may be "
-                "misleading; consider resampling the data first.",
-                UnevenSpacingWarning,
-                stacklevel=3,
-            )
-        return data
+        # Only remaining case: evenly spaced data required, sorted data given.
+        raise UnevenSpacingError(
+            f"{type(self).__name__} counts data points and requires evenly "
+            "spaced data, but the index steps differ. Resample the data to a "
+            f"fixed step first, {_resample_hint(df.index)}. Resampling leaves "
+            "NaN where samples are missing."
+        )
 
     def __str__(self):
         return f"{self.__class__.__name__}"

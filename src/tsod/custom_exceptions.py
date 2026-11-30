@@ -48,5 +48,5 @@ class UnsortedIndexError(ValueError):
     """The index is not sorted in increasing order."""
 
 
-class UnevenSpacingWarning(UserWarning):
-    """A detector that assumes evenly spaced data got unevenly spaced data."""
+class UnevenSpacingError(ValueError):
+    """A detector that requires evenly spaced data got unevenly spaced data."""
