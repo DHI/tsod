@@ -1,7 +1,5 @@
 from abc import ABC, abstractmethod
-import functools
-import typing
-from typing import Union, overload
+from typing import ClassVar, Union, overload
 from typing_extensions import Self
 
 from pathlib import Path
@@ -34,23 +32,6 @@ def load(path: Union[str, Path]):
     return joblib.load(path)
 
 
-@functools.lru_cache(maxsize=None)
-def _accepted_data_type(method) -> type[SeriesData]:
-    """The `SeriesData` category a `_fit`/`_detect` method declares for `data`.
-
-    A missing hint, a hint that is not a category (e.g. ``pd.Series``) or a hint
-    that cannot be resolved all count as `SeriesData`: any supported index, in
-    any order.
-    """
-    try:
-        hint = typing.get_type_hints(method).get("data")
-    except NameError:
-        return SeriesData
-    if isinstance(hint, type) and issubclass(hint, SeriesData):
-        return hint
-    return SeriesData
-
-
 def _resample_hint(index: pd.Index) -> str:
     """Suggest how to make `index` evenly spaced, using its median step."""
     if isinstance(index, (pd.DatetimeIndex, pd.TimedeltaIndex)):
@@ -66,15 +47,17 @@ class Detector(ABC):
     """Base class for detectors.
 
     Subclasses implement `_detect()` and optionally `_fit()`, and declare the
-    data they need with the type hint of `data`: `SeriesData`, `SortedData` or
-    `EvenlySpacedData` (see `tsod.data`). Without a hint, `SeriesData` is
-    assumed. `fit()` and `detect()` categorize the input, check it against that
-    hint and pass the category object on: read the pandas data from
-    `data.frame`, or `data.series` for the single column given to `_fit()`.
-    They raise `UnsortedIndexError` for unsorted data when sorted data is
+    data they need in the class attribute `requires`: `SeriesData` (the
+    default), `SortedData` or `EvenlySpacedData` (see `tsod.data`). `fit()` and
+    `detect()` categorize the input, check it against `requires` and pass the
+    category object on: read the pandas data from `data.frame`, or
+    `data.series` for the single column given to `_fit()`. They raise `UnsortedIndexError` for unsorted data when sorted data is
     required, and `UnevenSpacingError` for unevenly spaced data when evenly
     spaced data is required.
     """
+
+    requires: ClassVar[type[SeriesData]] = SeriesData
+    """The data category `_fit()` and `_detect()` need."""
 
     def fit(self, data: Union[pd.Series, pd.DataFrame]) -> Self:
         """Set detector parameters based on data.
@@ -95,7 +78,7 @@ class Detector(ABC):
         if df.shape[1] != 1:
             raise ValueError("Input DataFrame must contain exactly one column.")
 
-        self._fit(self._prepare(df, "_fit"))
+        self._fit(self._prepare(df))
         return self
 
     def _fit(self, data: SeriesData):
@@ -126,7 +109,7 @@ class Detector(ABC):
         series_as_input = isinstance(data, pd.Series)
         data_as_dataframe = self.validate(data)
 
-        pred = self._detect(self._prepare(data_as_dataframe, "_detect"))
+        pred = self._detect(self._prepare(data_as_dataframe))
 
         if series_as_input:
             return pred.iloc[:, 0]
@@ -170,13 +153,12 @@ class Detector(ABC):
 
         return df
 
-    def _prepare(self, df: pd.DataFrame, method_name: str) -> SeriesData:
-        """Categorize `df` and check it against what `method_name` accepts."""
+    def _prepare(self, df: pd.DataFrame) -> SeriesData:
+        """Categorize `df` and check it against `requires`."""
         data = categorize(df)
-        accepted = _accepted_data_type(getattr(type(self), method_name))
-        if isinstance(data, accepted):
+        if isinstance(data, self.requires):
             return data
-        if issubclass(accepted, SortedData) and not isinstance(data, SortedData):
+        if issubclass(self.requires, SortedData) and not isinstance(data, SortedData):
             raise UnsortedIndexError(
                 f"{type(self).__name__} requires an index sorted in increasing "
                 "order. Sort the data first, e.g. with data.sort_index()."

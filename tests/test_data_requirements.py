@@ -115,7 +115,7 @@ def test_fit_raises_on_uneven_data(detector):
         detector.fit(uneven_data)
 
 
-class UnhintedDetector(Detector):
+class DefaultDetector(Detector):
     def _fit(self, data):
         self.fitted_with = data
         return self
@@ -124,29 +124,30 @@ class UnhintedDetector(Detector):
         return data.frame > 0
 
 
-def test_unhinted_detector_receives_series_data_in_fit_and_detect():
-    detector = UnhintedDetector().fit(unsorted_data)
+def test_detector_without_requires_receives_series_data_in_fit_and_detect():
+    detector = DefaultDetector().fit(unsorted_data)
     assert type(detector.fitted_with) is SeriesData
     result = detector.detect(unsorted_data)
     pd.testing.assert_series_equal(result, unsorted_data > 0)
 
 
-class PandasHintedDetector(Detector):
-    def _detect(self, data: pd.DataFrame) -> pd.DataFrame:  # ty: ignore[incompatible-method-override]
-        return data.frame > 0  # ty: ignore[invalid-explicit-return]
+class EvenSpacingDetector(Detector):
+    requires = EvenlySpacedData
 
-
-def test_pandas_hint_counts_as_series_data():
-    PandasHintedDetector().detect(unsorted_data)
-
-
-class UnresolvableHintDetector(Detector):
-    def _detect(self, data: "NotDefinedAnywhere") -> pd.DataFrame:  # noqa: F821  # ty: ignore[unresolved-reference]
+    def _detect(self, data: SeriesData) -> pd.DataFrame:
         return data.frame > 0
 
 
-def test_unresolvable_hint_counts_as_series_data():
-    UnresolvableHintDetector().detect(unsorted_data)
+def test_custom_detector_requirement_is_checked():
+    with pytest.raises(UnevenSpacingError, match="EvenSpacingDetector"):
+        EvenSpacingDetector().detect(uneven_data)
+
+
+def test_subclass_can_relax_requirement():
+    class AnySpacingDetector(EvenSpacingDetector):
+        requires = SeriesData
+
+    AnySpacingDetector().detect(uneven_data)
 
 
 class OldStyleDetector(Detector):
@@ -160,7 +161,7 @@ def test_old_style_detector_gets_a_hint_to_use_frame():
 
 
 class SubclassCallingSuper(DiffDetector):
-    def _detect(self, data: EvenlySpacedData) -> pd.DataFrame:
+    def _detect(self, data: SeriesData) -> pd.DataFrame:
         return super()._detect(data) & (data.frame > 0)
 
 

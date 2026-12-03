@@ -173,6 +173,8 @@ class DiffDetector(Detector):
     GradientDetector : Similar functionality but considers actual time between data points.
     """
 
+    requires = EvenlySpacedData
+
     def __init__(self, max_diff: float = np.inf, direction: str = "both"):
         super().__init__()
         self._max_diff: float = max_diff
@@ -185,7 +187,7 @@ class DiffDetector(Detector):
                 f"Selected direction, '{direction}' is not a valid direction. Valid directions are: {valid_directions}"
             )
 
-    def _fit(self, data: EvenlySpacedData):
+    def _fit(self, data: SeriesData):
         data_diffs = data.series.diff()
 
         if self._direction == "positive":
@@ -198,7 +200,7 @@ class DiffDetector(Detector):
         self._max_diff = filtered_diffs.max() if not filtered_diffs.empty else 0
         return self
 
-    def _detect(self, data: EvenlySpacedData) -> pd.DataFrame:
+    def _detect(self, data: SeriesData) -> pd.DataFrame:
         diffs = data.frame.diff()
         if self._direction == "both":
             return diffs.abs() > self._max_diff
@@ -226,6 +228,8 @@ class RollingStandardDeviationDetector(Detector):
         If True, set the labels at the center of the window.
     """
 
+    requires = EvenlySpacedData
+
     def __init__(
         self, window_size: int = 10, max_std: float = np.inf, center: bool = True
     ):
@@ -234,12 +238,12 @@ class RollingStandardDeviationDetector(Detector):
         self._max_std: float = max_std
         self._center: bool = center
 
-    def _fit(self, data: EvenlySpacedData):
+    def _fit(self, data: SeriesData):
         self._max_std = data.series.rolling(self._window_size).std().max()
 
         return self
 
-    def _detect(self, data: EvenlySpacedData) -> pd.DataFrame:
+    def _detect(self, data: SeriesData) -> pd.DataFrame:
         anomalies = (
             data.frame.rolling(self._window_size, center=self._center).std()
             > self._max_std
@@ -266,6 +270,8 @@ class ConstantValueDetector(Detector):
         Maximum variation (max - min) within window to consider constant.
     """
 
+    requires = EvenlySpacedData
+
     def __init__(self, window_size: int = 3, threshold: float = 1e-7):
         super().__init__()
 
@@ -286,7 +292,7 @@ class ConstantValueDetector(Detector):
     def window_size(self) -> int:
         return self._window_size
 
-    def _detect(self, data: EvenlySpacedData) -> pd.DataFrame:
+    def _detect(self, data: SeriesData) -> pd.DataFrame:
         """Detect constant values in single column or multiple columns."""
 
         # Apply detection to each column independently
@@ -332,10 +338,12 @@ class ConstantGradientDetector(ConstantValueDetector):
         Minimum window size to consider as anomaly.
     """
 
+    requires = SortedData
+
     def __init__(self, window_size: int = 3):
         super().__init__(window_size=window_size)
 
-    def _detect(self, data: SortedData) -> pd.DataFrame:
+    def _detect(self, data: SeriesData) -> pd.DataFrame:
         # Gradients account for the time between points, so spacing may vary
         gradient = _gradient(data.frame, periods=1)
         s1 = gradient.apply(self._detect_single_column, axis=0)
@@ -361,6 +369,8 @@ class GradientDetector(Detector):
         'negative' detects only decreases, 'both' detects changes in either direction.
     """
 
+    requires = SortedData
+
     def __init__(self, max_gradient: float = np.inf, direction: str = "both"):
         super().__init__()
         self._max_gradient: float = max_gradient
@@ -374,7 +384,7 @@ class GradientDetector(Detector):
                  Valid directions are: {valid_directions}"""
             )
 
-    def _fit(self, data: SortedData):
+    def _fit(self, data: SeriesData):
         """Set max gradient based on data."""
         gradients = _gradient(data.frame)
 
@@ -391,7 +401,7 @@ class GradientDetector(Detector):
         )
         return self
 
-    def _detect(self, data: SortedData) -> pd.DataFrame:
+    def _detect(self, data: SeriesData) -> pd.DataFrame:
         gradient = _gradient(data.frame)
         if self._direction == "negative":
             return gradient < -self._max_gradient

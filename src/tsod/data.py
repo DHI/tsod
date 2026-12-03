@@ -2,8 +2,7 @@
 
 `Detector.fit()` and `Detector.detect()` sort the input into the most specific
 category with `categorize()`. Each detector declares the category it needs in
-the type hint of the `data` argument of `_fit()` and `_detect()`; the base
-class reads that hint and checks the data against it.
+its class attribute `requires`, and the base class checks the data against it.
 
 Categories form a hierarchy, so data of a more specific category is valid
 wherever a more general one is accepted::
