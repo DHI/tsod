@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from typing import Union, overload
+from typing import ClassVar, Union, overload
 from typing_extensions import Self
 
 from pathlib import Path
@@ -7,7 +7,12 @@ import joblib
 
 import pandas as pd
 
-from .custom_exceptions import WrongInputDataTypeError
+from .custom_exceptions import (
+    UnevenSpacingError,
+    UnsortedIndexError,
+    WrongInputDataTypeError,
+)
+from .data import SeriesData, SortedData, categorize
 
 
 def load(path: Union[str, Path]):
@@ -27,7 +32,33 @@ def load(path: Union[str, Path]):
     return joblib.load(path)
 
 
+def _resample_hint(index: pd.Index) -> str:
+    """Suggest how to make `index` evenly spaced, using its median step."""
+    if isinstance(index, (pd.DatetimeIndex, pd.TimedeltaIndex)):
+        step = pd.Timedelta(index.to_series().diff().median())
+        if step > pd.Timedelta(0):
+            freq = pd.tseries.frequencies.to_offset(step).freqstr
+            return f'e.g. with data.resample("{freq}").mean()'
+        return 'e.g. with data.resample("10min").mean()'
+    return "e.g. by interpolating onto an evenly spaced index"
+
+
 class Detector(ABC):
+    """Base class for detectors.
+
+    Subclasses implement `_detect()` and optionally `_fit()`, and declare the
+    data they need in the class attribute `requires`: `SeriesData` (the
+    default), `SortedData` or `EvenlySpacedData` (see `tsod.data`). `fit()` and
+    `detect()` categorize the input, check it against `requires` and pass the
+    category object on: read the pandas data from `data.frame`, or
+    `data.series` for the single column given to `_fit()`. They raise `UnsortedIndexError` for unsorted data when sorted data is
+    required, and `UnevenSpacingError` for unevenly spaced data when evenly
+    spaced data is required.
+    """
+
+    requires: ClassVar[type[SeriesData]] = SeriesData
+    """The data category `_fit()` and `_detect()` need."""
+
     def fit(self, data: Union[pd.Series, pd.DataFrame]) -> Self:
         """Set detector parameters based on data.
 
@@ -47,10 +78,10 @@ class Detector(ABC):
         if df.shape[1] != 1:
             raise ValueError("Input DataFrame must contain exactly one column.")
 
-        self._fit(df.iloc[:, 0])
+        self._fit(self._prepare(df))
         return self
 
-    def _fit(self, data: pd.Series):
+    def _fit(self, data: SeriesData):
         # Default implementation is a NoOp
         return self
 
@@ -78,7 +109,7 @@ class Detector(ABC):
         series_as_input = isinstance(data, pd.Series)
         data_as_dataframe = self.validate(data)
 
-        pred = self._detect(data_as_dataframe)
+        pred = self._detect(self._prepare(data_as_dataframe))
 
         if series_as_input:
             return pred.iloc[:, 0]
@@ -86,7 +117,7 @@ class Detector(ABC):
         return pred
 
     @abstractmethod
-    def _detect(self, data: pd.DataFrame) -> pd.DataFrame:
+    def _detect(self, data: SeriesData) -> pd.DataFrame:
         """Detect anomalies"""
         pass
 
@@ -121,6 +152,24 @@ class Detector(ABC):
             raise ValueError("DataFrame columns names must be unique.")
 
         return df
+
+    def _prepare(self, df: pd.DataFrame) -> SeriesData:
+        """Categorize `df` and check it against `requires`."""
+        data = categorize(df)
+        if isinstance(data, self.requires):
+            return data
+        if issubclass(self.requires, SortedData) and not isinstance(data, SortedData):
+            raise UnsortedIndexError(
+                f"{type(self).__name__} requires an index sorted in increasing "
+                "order. Sort the data first, e.g. with data.sort_index()."
+            )
+        # Only remaining case: evenly spaced data required, sorted data given.
+        raise UnevenSpacingError(
+            f"{type(self).__name__} counts data points and requires evenly "
+            "spaced data, but the index steps differ. Resample the data to a "
+            f"fixed step first, {_resample_hint(df.index)}. Resampling leaves "
+            "NaN where samples are missing."
+        )
 
     def __str__(self):
         return f"{self.__class__.__name__}"

@@ -1,0 +1,173 @@
+---
+title: Custom detectors
+execute:
+  enabled: false
+---
+
+Custom detectors
+================
+
+You can write your own detector by subclassing `tsod.base.Detector`. It then works with `fit()`, `detect()`, `CombinedDetector`, `save()` and `load()` like the built-in detectors.
+
+If you wrote a detector for tsod 0.3 or earlier, it has to be updated: see [Migrating from tsod 0.3](#migrating-from-tsod-0.3).
+
+
+Writing a detector
+------------------
+
+Implement `_detect()`, and optionally `_fit()`, and set `requires` to the data category the detector needs. Do not override `fit()` or `detect()`: they check the input and convert between Series and DataFrame for you.
+
+```python
+import pandas as pd
+
+from tsod.base import Detector
+from tsod.data import EvenlySpacedData, SeriesData
+
+
+class JumpDetector(Detector):
+    """Flag points that differ from the previous point by more than `max_jump`."""
+
+    requires = EvenlySpacedData
+
+    def __init__(self, max_jump: float = 1.0):
+        super().__init__()
+        self._max_jump = max_jump
+
+    def _fit(self, data: SeriesData):
+        self._max_jump = data.series.diff().abs().max()
+        return self
+
+    def _detect(self, data: SeriesData) -> pd.DataFrame:
+        return data.frame.diff().abs() > self._max_jump
+```
+
+```python
+detector = JumpDetector().fit(normal_data)
+anomalies = detector.detect(new_data)  # Series in, Series out
+```
+
+### What `_fit()` and `_detect()` receive
+
+Both receive a *data category* from `tsod.data`, not a pandas object, so hint `data` as `SeriesData`. Read the pandas data from it:
+
+| Attribute | Type | Use in |
+|---|---|---|
+| `data.frame` | `pd.DataFrame` with one or more columns | `_detect()` (the user may pass a multi-column DataFrame) |
+| `data.series` | `pd.Series`, the single column of `data.frame` | `_fit()` (`fit()` always gets exactly one column) |
+
+`_detect()` must return a boolean `pd.DataFrame` with the same index and columns as `data.frame`, True where a value is an anomaly. `_fit()` should return `self`.
+
+### Choosing a category
+
+The class attribute `requires` declares what the detector needs. tsod checks the input against it and raises before `_fit()`/`_detect()` runs when the input does not qualify, so the detector itself never has to check the index.
+
+| `requires` | Guarantees | Raises otherwise | Use when the detector… |
+|---|---|---|---|
+| `SeriesData` | datetime, timedelta or numeric index, any order | `UnsupportedIndexError` | looks at each value on its own (like `RangeDetector`) |
+| `SortedData` | as above, index sorted in increasing order | `UnsortedIndexError` | compares neighbours using the time between them (like `GradientDetector`) |
+| `EvenlySpacedData` | as above, every index step exactly equal | `UnevenSpacingError` | counts points: `diff()`, `shift()`, integer `rolling()` windows (like `DiffDetector`) |
+
+The categories are nested, so evenly spaced data is also sorted data, and sorted data is also `SeriesData`. Pick the most general category that keeps your detector correct: an `EvenlySpacedData` detector forces users with gappy logger data to resample first.
+
+Without `requires`, a detector accepts `SeriesData`. A subclass inherits its parent's `requires` and can set its own, e.g. `ConstantGradientDetector` sets `SortedData` while its parent `ConstantValueDetector` sets `EvenlySpacedData`.
+
+Keep the hint `data: SeriesData` in `_fit()` and `_detect()` even when `requires` is narrower. A narrower hint such as `data: EvenlySpacedData` makes type checkers report an incompatible override, and it adds nothing: all categories have the same attributes.
+
+### Calling `super()`
+
+Since every `_detect()` receives a category, a subclass can pass `data` on unchanged:
+
+```python
+from tsod import DiffDetector
+
+
+class PositiveJumpDetector(DiffDetector):
+    """Flag jumps, but only where the value is positive."""
+
+    def _detect(self, data: SeriesData) -> pd.DataFrame:
+        return super()._detect(data) & (data.frame > 0)
+```
+
+
+Migrating from tsod 0.3
+-----------------------
+
+### What changed
+
+| | tsod 0.3 | tsod now |
+|---|---|---|
+| `_fit(data)` receives | `pd.Series` | a category; use `data.series` |
+| `_detect(data)` receives | `pd.DataFrame` | a category; use `data.frame` |
+| Index checks | none | from the class attribute `requires`; without it only the index type is checked |
+
+The built-in detectors changed in the same way, so code that calls their `_fit()`/`_detect()` with pandas objects breaks too.
+
+### Steps
+
+1. Set `requires` on the class (see [Choosing a category](#choosing-a-category)). This step is optional: without it the detector accepts any supported index, as before.
+2. In `_fit()`, replace `data` with `data.series`. Hint the argument as `data: SeriesData`.
+3. In `_detect()`, replace `data` with `data.frame`. Hint the argument as `data: SeriesData`.
+4. Where a subclass calls `super()._fit(...)` or `super()._detect(...)`, pass the category `data`, not a pandas object.
+5. Where tests call `_fit()` or `_detect()` directly, call `fit()` or `detect()` instead.
+
+### Example
+
+Before:
+
+```python
+class SpikeDetector(Detector):
+    def __init__(self, window_size=5, threshold=3.0):
+        super().__init__()
+        self._window_size = window_size
+        self._threshold = threshold
+
+    def _fit(self, data):
+        self._threshold = 3 * data.std()
+        return self
+
+    def _detect(self, data):
+        median = data.rolling(self._window_size, center=True).median()
+        return (data - median).abs() > self._threshold
+```
+
+After:
+
+```python
+from tsod.data import EvenlySpacedData, SeriesData
+
+
+class SpikeDetector(Detector):
+    requires = EvenlySpacedData
+
+    def __init__(self, window_size=5, threshold=3.0):
+        super().__init__()
+        self._window_size = window_size
+        self._threshold = threshold
+
+    def _fit(self, data: SeriesData):
+        self._threshold = 3 * data.series.std()
+        return self
+
+    def _detect(self, data: SeriesData) -> pd.DataFrame:
+        df = data.frame
+        median = df.rolling(self._window_size, center=True).median()
+        return (df - median).abs() > self._threshold
+```
+
+The window counts points, so `requires` is `EvenlySpacedData`: on gappy data the window would no longer span a fixed time.
+
+Assign `data.frame` to a new name such as `df`, rather than writing `data = data.frame`: rebinding `data` to another type makes type checkers complain.
+
+### Errors you may see
+
+`AttributeError: EvenlySpacedData has no attribute 'std'` (or `SeriesData`, `SortedData`, and any pandas method)
+: The detector still uses `data` as a pandas object. Use `data.frame` or `data.series` (steps 2 and 3).
+
+`AttributeError: 'DataFrame' object has no attribute 'frame'` (or `'Series'`)
+: A pandas object was passed to `_fit()`/`_detect()` directly, by a test or by a `super()` call (steps 4 and 5).
+
+`UnsortedIndexError`, `UnevenSpacingError`
+: The input does not match the category the detector declares. Sort or resample the data, or relax `requires` if the detector does not need the guarantee. See [Index requirements](getting-started.qmd#index-requirements).
+
+`UnsupportedIndexError`
+: The index is not a datetime, timedelta or numeric index. This applies to every detector, including custom ones without `requires`.

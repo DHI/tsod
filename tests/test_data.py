@@ -1,0 +1,95 @@
+import numpy as np
+import pandas as pd
+import pytest
+
+from tsod.data import (
+    EvenlySpacedData,
+    SeriesData,
+    SortedData,
+    categorize,
+)
+
+
+def frame(index):
+    return pd.DataFrame({"x": np.arange(len(index), dtype=float)}, index=index)
+
+
+@pytest.mark.parametrize(
+    "index",
+    [
+        pd.Index([0.0, 0.5, 1.0, 1.5]),
+        pd.timedelta_range(0, periods=5, freq="1s"),
+        pd.date_range("2020", periods=5, freq="10min", tz="Europe/Copenhagen"),
+    ],
+    ids=["float", "timedelta", "timezone-aware"],
+)
+def test_evenly_spaced_index_of_any_supported_type(index):
+    assert type(categorize(frame(index))) is EvenlySpacedData
+
+
+def test_duplicate_timestamps_are_sorted_but_uneven():
+    index = pd.DatetimeIndex(
+        ["2020-01-01 00:00", "2020-01-01 01:00", "2020-01-01 01:00", "2020-01-01 02:00"]
+    )
+    assert type(categorize(frame(index))) is SortedData
+
+
+def test_missing_sample_is_uneven():
+    index = pd.Index([0.0, 1.0, 2.0, 4.0, 5.0])
+    assert type(categorize(frame(index))) is SortedData
+
+
+@pytest.mark.parametrize("jitter", ["1ns", "-1ns", "1s"])
+def test_any_jitter_in_a_time_index_is_uneven(jitter):
+    index = pd.date_range("2020", periods=5, freq="10min", unit="ns")
+    jittered = index.insert(2, index[2] + pd.Timedelta(jitter)).delete(3)
+    assert type(categorize(frame(jittered))) is SortedData
+
+
+def test_calendar_months_are_uneven():
+    index = pd.date_range("2020", periods=4, freq="MS")
+    assert type(categorize(frame(index))) is SortedData
+
+
+@pytest.mark.parametrize(
+    "index",
+    [
+        pd.Index(np.arange(0, 10, 0.1)),
+        pd.Index(np.linspace(0, 1, 101)),
+        pd.Index(1e6 + np.arange(0, 10, 0.1)),
+    ],
+    ids=["arange", "linspace", "large-offset"],
+)
+def test_float_rounding_in_the_index_is_even(index):
+    assert type(categorize(frame(index))) is EvenlySpacedData
+
+
+def test_float_jitter_beyond_rounding_is_uneven():
+    index = pd.Index([0.0, 1.0, 2.000001, 3.0, 4.0])
+    assert type(categorize(frame(index))) is SortedData
+
+
+def test_integer_index_with_equal_steps_is_even():
+    index = pd.Index([10, 20, 30, 40])
+    assert type(categorize(frame(index))) is EvenlySpacedData
+
+
+def test_constant_float_index_is_uneven():
+    index = pd.Index([1.0, 1.0, 1.0])
+    assert type(categorize(frame(index))) is SortedData
+
+
+def test_categories_are_a_hierarchy():
+    assert issubclass(EvenlySpacedData, SortedData)
+    assert issubclass(SortedData, SeriesData)
+
+
+def test_series_returns_single_column():
+    data = SeriesData(pd.DataFrame({"x": [1.0, 2.0, 3.0]}))
+    pd.testing.assert_series_equal(data.series, data.frame["x"])
+
+
+def test_series_raises_for_several_columns():
+    data = SeriesData(pd.DataFrame({"a": [1.0], "b": [2.0]}))
+    with pytest.raises(ValueError, match="exactly one column"):
+        data.series

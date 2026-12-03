@@ -3,10 +3,16 @@
 ## [Unreleased]
 
 ### Added
+- User guide page "Custom detectors": how to write a detector, and how to migrate one written for tsod 0.3.
+- Data categories (`tsod.data`): `fit()` and `detect()` sort input into `SeriesData`, `SortedData` or `EvenlySpacedData`, and each detector declares the category it needs in the class attribute `requires`.
 
 ### Fixed
 
 ### Changed
+- **Breaking:** `_fit()` and `_detect()` receive a data category instead of a `pd.Series`/`pd.DataFrame`; read the pandas data from `data.series` or `data.frame`. Custom detectors written for tsod 0.3 must be updated: see the new "Custom detectors" page in the user guide.
+- **Breaking:** every detector raises `UnsupportedIndexError` unless the index is a DatetimeIndex, TimedeltaIndex or numeric index.
+- **Breaking:** every detector except `RangeDetector` raises `UnsortedIndexError` for an index not sorted in increasing order, e.g. after `pd.concat` without `ignore_index=True`.
+- **Breaking:** Diff, RollingStd, ConstantValue and Hampel detectors count data points and raise `UnevenSpacingError` unless every index step is exactly equal, so missing samples and timestamp jitter both raise (a float index may deviate by rounding error). The message suggests resampling to the median step.
 - numba is imported defensively: tsod can be imported and used without numba installed, and only `HampelDetector.detect()` requires it (raises `ImportError` with an installation hint). numba remains a default dependency, so standard installs are unaffected.
 
 ## [0.3.0] - 2026-02-04
