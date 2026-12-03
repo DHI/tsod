@@ -30,7 +30,10 @@ jobs:
         enable-cache: true
     - name: Install dependencies
       run: |
-        uv sync --group test --no-dev
+        uv sync --group test --group typecheck --no-dev
+    - name: Type check with ty
+      run: |
+        uv run ty check src tests
     - name: Test with pytest
       run: |
         uv run pytest --cov=tsod tests
