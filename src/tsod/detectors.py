@@ -143,15 +143,15 @@ class RangeDetector(Detector):
 
     def _detect(self, data: SeriesData) -> pd.DataFrame:
         """Detect anomalies outside range"""
-        data = data.frame
+        df = data.frame
 
         if self._max is None:
-            return data < self._min
+            return df < self._min
 
         if self._min is None:
-            return data > self._max
+            return df > self._max
 
-        return (data < self._min) | (data > self._max)
+        return (df < self._min) | (df > self._max)
 
     def __str__(self):
         return f"{self.__class__.__name__}(min: {self._min:.1e}, max: {self._max:.1e})"
@@ -199,13 +199,13 @@ class DiffDetector(Detector):
         return self
 
     def _detect(self, data: EvenlySpacedData) -> pd.DataFrame:
-        data = data.frame
+        diffs = data.frame.diff()
         if self._direction == "both":
-            return (data.diff()).abs() > self._max_diff
+            return diffs.abs() > self._max_diff
         elif self._direction == "positive":
-            return data.diff() > self._max_diff
+            return diffs > self._max_diff
         else:
-            return data.diff() < -self._max_diff
+            return diffs < -self._max_diff
 
     def __str__(self):
         return (
