@@ -54,7 +54,7 @@ def _accepted_data_type(method) -> type[SeriesData]:
 def _resample_hint(index: pd.Index) -> str:
     """Suggest how to make `index` evenly spaced, using its median step."""
     if isinstance(index, (pd.DatetimeIndex, pd.TimedeltaIndex)):
-        step = index.to_series().diff().median()
+        step = pd.Timedelta(index.to_series().diff().median())
         if step > pd.Timedelta(0):
             freq = pd.tseries.frequencies.to_offset(step).freqstr
             return f'e.g. with data.resample("{freq}").mean()'

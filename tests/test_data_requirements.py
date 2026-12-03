@@ -132,8 +132,8 @@ def test_unhinted_detector_receives_series_data_in_fit_and_detect():
 
 
 class PandasHintedDetector(Detector):
-    def _detect(self, data: pd.DataFrame) -> pd.DataFrame:
-        return data.frame > 0
+    def _detect(self, data: pd.DataFrame) -> pd.DataFrame:  # ty: ignore[incompatible-method-override]
+        return data.frame > 0  # ty: ignore[invalid-explicit-return]
 
 
 def test_pandas_hint_counts_as_series_data():
@@ -141,7 +141,7 @@ def test_pandas_hint_counts_as_series_data():
 
 
 class UnresolvableHintDetector(Detector):
-    def _detect(self, data: "NotDefinedAnywhere") -> pd.DataFrame:  # noqa: F821
+    def _detect(self, data: "NotDefinedAnywhere") -> pd.DataFrame:  # noqa: F821  # ty: ignore[unresolved-reference]
         return data.frame > 0
 
 

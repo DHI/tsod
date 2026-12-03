@@ -95,7 +95,10 @@ class SeriesData:
                     atol=FLOAT_TOLERANCE * abs(step),
                 )
             )
-        values = index.asi8 if _is_time_index(index) else index.to_numpy()
+        if isinstance(index, (pd.DatetimeIndex, pd.TimedeltaIndex)):
+            values = index.asi8
+        else:
+            values = index.to_numpy()
         steps = np.diff(values)
         return bool(steps[0] != 0) and bool(np.all(steps == steps[0]))
 
