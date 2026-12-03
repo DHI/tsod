@@ -14,11 +14,13 @@ from tsod import (
     RangeDetector,
     RollingStandardDeviationDetector,
 )
+from tsod.base import Detector
 from tsod.custom_exceptions import (
     UnevenSpacingError,
     UnsortedIndexError,
     UnsupportedIndexError,
 )
+from tsod.data import EvenlySpacedData, SeriesData
 
 rng = np.random.default_rng(0)
 values = rng.normal(size=30)
@@ -111,3 +113,58 @@ def test_fit_checks_requirements_too(detector):
 def test_fit_raises_on_uneven_data(detector):
     with pytest.raises(UnevenSpacingError):
         detector.fit(uneven_data)
+
+
+class UnhintedDetector(Detector):
+    def _fit(self, data):
+        self.fitted_with = data
+        return self
+
+    def _detect(self, data):
+        return data.frame > 0
+
+
+def test_unhinted_detector_receives_series_data_in_fit_and_detect():
+    detector = UnhintedDetector().fit(unsorted_data)
+    assert type(detector.fitted_with) is SeriesData
+    result = detector.detect(unsorted_data)
+    pd.testing.assert_series_equal(result, unsorted_data > 0)
+
+
+class PandasHintedDetector(Detector):
+    def _detect(self, data: pd.DataFrame) -> pd.DataFrame:
+        return data.frame > 0
+
+
+def test_pandas_hint_counts_as_series_data():
+    PandasHintedDetector().detect(unsorted_data)
+
+
+class UnresolvableHintDetector(Detector):
+    def _detect(self, data: "NotDefinedAnywhere") -> pd.DataFrame:  # noqa: F821
+        return data.frame > 0
+
+
+def test_unresolvable_hint_counts_as_series_data():
+    UnresolvableHintDetector().detect(unsorted_data)
+
+
+class OldStyleDetector(Detector):
+    def _detect(self, data):
+        return data.diff() > 0
+
+
+def test_old_style_detector_gets_a_hint_to_use_frame():
+    with pytest.raises(AttributeError, match=r"data\.frame"):
+        OldStyleDetector().detect(even_data)
+
+
+class SubclassCallingSuper(DiffDetector):
+    def _detect(self, data: EvenlySpacedData) -> pd.DataFrame:
+        return super()._detect(data) & (data.frame > 0)
+
+
+def test_subclass_can_pass_data_to_super():
+    detector = SubclassCallingSuper(max_diff=0.5)
+    expected = DiffDetector(max_diff=0.5).detect(even_data) & (even_data > 0)
+    pd.testing.assert_series_equal(detector.detect(even_data), expected)

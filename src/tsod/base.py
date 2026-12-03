@@ -35,16 +35,20 @@ def load(path: Union[str, Path]):
 
 
 @functools.lru_cache(maxsize=None)
-def _accepted_data_type(method) -> type | None:
+def _accepted_data_type(method) -> type[SeriesData]:
     """The `SeriesData` category a `_fit`/`_detect` method declares for `data`.
 
-    Returns None when the hint is missing or is not a `SeriesData` category, e.g.
-    a detector written before the categories existed, which takes plain pandas.
+    A missing hint, a hint that is not a category (e.g. ``pd.Series``) or a hint
+    that cannot be resolved all count as `SeriesData`: any supported index, in
+    any order.
     """
-    hint = typing.get_type_hints(method).get("data")
+    try:
+        hint = typing.get_type_hints(method).get("data")
+    except NameError:
+        return SeriesData
     if isinstance(hint, type) and issubclass(hint, SeriesData):
         return hint
-    return None
+    return SeriesData
 
 
 def _resample_hint(index: pd.Index) -> str:
@@ -63,10 +67,13 @@ class Detector(ABC):
 
     Subclasses implement `_detect()` and optionally `_fit()`, and declare the
     data they need with the type hint of `data`: `SeriesData`, `SortedData` or
-    `EvenlySpacedData` (see `tsod.data`). `fit()` and `detect()` categorize the
-    input and check it against that hint: they raise `UnsortedIndexError` for
-    unsorted data when sorted data is required, and `UnevenSpacingError` for
-    unevenly spaced data when evenly spaced data is required.
+    `EvenlySpacedData` (see `tsod.data`). Without a hint, `SeriesData` is
+    assumed. `fit()` and `detect()` categorize the input, check it against that
+    hint and pass the category object on: read the pandas data from
+    `data.frame`, or `data.series` for the single column given to `_fit()`.
+    They raise `UnsortedIndexError` for unsorted data when sorted data is
+    required, and `UnevenSpacingError` for unevenly spaced data when evenly
+    spaced data is required.
     """
 
     def fit(self, data: Union[pd.Series, pd.DataFrame]) -> Self:
@@ -163,12 +170,10 @@ class Detector(ABC):
 
         return df
 
-    def _prepare(self, df: pd.DataFrame, method_name: str):
+    def _prepare(self, df: pd.DataFrame, method_name: str) -> SeriesData:
         """Categorize `df` and check it against what `method_name` accepts."""
         data = categorize(df)
         accepted = _accepted_data_type(getattr(type(self), method_name))
-        if accepted is None:
-            return data.series if method_name == "_fit" else data.frame
         if isinstance(data, accepted):
             return data
         if issubclass(accepted, SortedData) and not isinstance(data, SortedData):

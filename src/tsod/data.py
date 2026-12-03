@@ -49,6 +49,17 @@ class SeriesData:
             raise ValueError("Input DataFrame must contain exactly one column.")
         return self.frame.iloc[:, 0]
 
+    def __getattr__(self, name: str):
+        # Detectors written before the categories existed received pandas
+        # objects and call e.g. data.rolling(); point them to the fix.
+        if name.startswith("__"):
+            raise AttributeError(name)
+        raise AttributeError(
+            f"{type(self).__name__} has no attribute {name!r}. Detectors receive "
+            "a tsod.data category, not a pandas object: use data.frame, or "
+            "data.series for a single column."
+        )
+
     def _has_supported_index(self) -> bool:
         """Whether the index is datetime, timedelta or numeric."""
         index = self.frame.index
