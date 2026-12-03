@@ -21,7 +21,7 @@ make test
 # Run linting
 make lint
 
-# Run both linting and tests
+# Run linting, type checking (ty) and tests
 make check
 ```
 
@@ -77,7 +77,8 @@ make docs
 ```
 
 ### Available Make Targets
-- `make check` - Run linting and tests
+- `make check` - Run linting, type checking and tests
+- `make typecheck` - Type check `src` and `tests` with ty (or: `uv run ty check src tests`)
 - `make test` - Run tests
 - `make lint` - Run linting
 - `make format` - Format code with ruff
