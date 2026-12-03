@@ -15,27 +15,29 @@ If you wrote a detector for tsod 0.3 or earlier, it has to be updated: see [Migr
 Writing a detector
 ------------------
 
-Implement `_detect()`, and optionally `_fit()`. Do not override `fit()` or `detect()`: they check the input and convert between Series and DataFrame for you.
+Implement `_detect()`, and optionally `_fit()`, and set `requires` to the data category the detector needs. Do not override `fit()` or `detect()`: they check the input and convert between Series and DataFrame for you.
 
 ```python
 import pandas as pd
 
 from tsod.base import Detector
-from tsod.data import EvenlySpacedData
+from tsod.data import EvenlySpacedData, SeriesData
 
 
 class JumpDetector(Detector):
     """Flag points that differ from the previous point by more than `max_jump`."""
 
+    requires = EvenlySpacedData
+
     def __init__(self, max_jump: float = 1.0):
         super().__init__()
         self._max_jump = max_jump
 
-    def _fit(self, data: EvenlySpacedData):
+    def _fit(self, data: SeriesData):
         self._max_jump = data.series.diff().abs().max()
         return self
 
-    def _detect(self, data: EvenlySpacedData) -> pd.DataFrame:
+    def _detect(self, data: SeriesData) -> pd.DataFrame:
         return data.frame.diff().abs() > self._max_jump
 ```
 
@@ -46,7 +48,7 @@ anomalies = detector.detect(new_data)  # Series in, Series out
 
 ### What `_fit()` and `_detect()` receive
 
-Both receive a *data category* from `tsod.data`, not a pandas object. Read the pandas data from it:
+Both receive a *data category* from `tsod.data`, not a pandas object, so hint `data` as `SeriesData`. Read the pandas data from it:
 
 | Attribute | Type | Use in |
 |---|---|---|
@@ -57,9 +59,9 @@ Both receive a *data category* from `tsod.data`, not a pandas object. Read the p
 
 ### Choosing a category
 
-The type hint of `data` declares what the detector needs. tsod reads the hint and raises before `_fit()`/`_detect()` runs when the input does not qualify, so the detector itself never has to check the index.
+The class attribute `requires` declares what the detector needs. tsod checks the input against it and raises before `_fit()`/`_detect()` runs when the input does not qualify, so the detector itself never has to check the index.
 
-| Hint | Guarantees | Raises otherwise | Use when the detector… |
+| `requires` | Guarantees | Raises otherwise | Use when the detector… |
 |---|---|---|---|
 | `SeriesData` | datetime, timedelta or numeric index, any order | `UnsupportedIndexError` | looks at each value on its own (like `RangeDetector`) |
 | `SortedData` | as above, index sorted in increasing order | `UnsortedIndexError` | compares neighbours using the time between them (like `GradientDetector`) |
@@ -67,7 +69,9 @@ The type hint of `data` declares what the detector needs. tsod reads the hint an
 
 The categories are nested, so evenly spaced data is also sorted data, and sorted data is also `SeriesData`. Pick the most general category that keeps your detector correct: an `EvenlySpacedData` detector forces users with gappy logger data to resample first.
 
-A missing hint counts as `SeriesData`. So does a hint that is not a category, such as `pd.Series` or `pd.DataFrame`.
+Without `requires`, a detector accepts `SeriesData`. A subclass inherits its parent's `requires` and can set its own, e.g. `ConstantGradientDetector` sets `SortedData` while its parent `ConstantValueDetector` sets `EvenlySpacedData`.
+
+Keep the hint `data: SeriesData` in `_fit()` and `_detect()` even when `requires` is narrower. A narrower hint such as `data: EvenlySpacedData` makes type checkers report an incompatible override, and it adds nothing: all categories have the same attributes.
 
 ### Calling `super()`
 
@@ -80,7 +84,7 @@ from tsod import DiffDetector
 class PositiveJumpDetector(DiffDetector):
     """Flag jumps, but only where the value is positive."""
 
-    def _detect(self, data: EvenlySpacedData) -> pd.DataFrame:
+    def _detect(self, data: SeriesData) -> pd.DataFrame:
         return super()._detect(data) & (data.frame > 0)
 ```
 
@@ -94,15 +98,15 @@ Migrating from tsod 0.3
 |---|---|---|
 | `_fit(data)` receives | `pd.Series` | a category; use `data.series` |
 | `_detect(data)` receives | `pd.DataFrame` | a category; use `data.frame` |
-| Index checks | none | from the type hint of `data`; without a hint only the index type is checked |
+| Index checks | none | from the class attribute `requires`; without it only the index type is checked |
 
 The built-in detectors changed in the same way, so code that calls their `_fit()`/`_detect()` with pandas objects breaks too.
 
 ### Steps
 
-1. Add a category hint to `data` in `_fit()` and `_detect()` (see [Choosing a category](#choosing-a-category)). This step is optional: without a hint the detector accepts any supported index, as before.
-2. In `_fit()`, replace `data` with `data.series`.
-3. In `_detect()`, replace `data` with `data.frame`.
+1. Set `requires` on the class (see [Choosing a category](#choosing-a-category)). This step is optional: without it the detector accepts any supported index, as before.
+2. In `_fit()`, replace `data` with `data.series`. Hint the argument as `data: SeriesData`.
+3. In `_detect()`, replace `data` with `data.frame`. Hint the argument as `data: SeriesData`.
 4. Where a subclass calls `super()._fit(...)` or `super()._detect(...)`, pass the category `data`, not a pandas object.
 5. Where tests call `_fit()` or `_detect()` directly, call `fit()` or `detect()` instead.
 
@@ -129,26 +133,28 @@ class SpikeDetector(Detector):
 After:
 
 ```python
-from tsod.data import EvenlySpacedData
+from tsod.data import EvenlySpacedData, SeriesData
 
 
 class SpikeDetector(Detector):
+    requires = EvenlySpacedData
+
     def __init__(self, window_size=5, threshold=3.0):
         super().__init__()
         self._window_size = window_size
         self._threshold = threshold
 
-    def _fit(self, data: EvenlySpacedData):
+    def _fit(self, data: SeriesData):
         self._threshold = 3 * data.series.std()
         return self
 
-    def _detect(self, data: EvenlySpacedData) -> pd.DataFrame:
+    def _detect(self, data: SeriesData) -> pd.DataFrame:
         df = data.frame
         median = df.rolling(self._window_size, center=True).median()
         return (df - median).abs() > self._threshold
 ```
 
-The window counts points, so the hint is `EvenlySpacedData`: on gappy data the window would no longer span a fixed time.
+The window counts points, so `requires` is `EvenlySpacedData`: on gappy data the window would no longer span a fixed time.
 
 Assign `data.frame` to a new name such as `df`, rather than writing `data = data.frame`: rebinding `data` to another type makes type checkers complain.
 
@@ -161,7 +167,7 @@ Assign `data.frame` to a new name such as `df`, rather than writing `data = data
 : A pandas object was passed to `_fit()`/`_detect()` directly, by a test or by a `super()` call (steps 4 and 5).
 
 `UnsortedIndexError`, `UnevenSpacingError`
-: The input does not match the category the detector declares. Sort or resample the data, or relax the hint if the detector does not need the guarantee. See [Index requirements](getting-started.qmd#index-requirements).
+: The input does not match the category the detector declares. Sort or resample the data, or relax `requires` if the detector does not need the guarantee. See [Index requirements](getting-started.qmd#index-requirements).
 
 `UnsupportedIndexError`
-: The index is not a datetime, timedelta or numeric index. This applies to every detector, including custom ones without a hint.
+: The index is not a datetime, timedelta or numeric index. This applies to every detector, including custom ones without `requires`.

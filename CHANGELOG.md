@@ -4,7 +4,7 @@
 
 ### Added
 - User guide page "Custom detectors": how to write a detector, and how to migrate one written for tsod 0.3.
-- Data categories (`tsod.data`): `fit()` and `detect()` sort input into `SeriesData`, `SortedData` or `EvenlySpacedData`, and each detector declares the category it needs in the type hint of `_fit()`/`_detect()`.
+- Data categories (`tsod.data`): `fit()` and `detect()` sort input into `SeriesData`, `SortedData` or `EvenlySpacedData`, and each detector declares the category it needs in the class attribute `requires`.
 
 ### Fixed
 
