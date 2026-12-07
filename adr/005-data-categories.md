@@ -28,7 +28,7 @@ Each detector declares the category it needs in the class attribute `requires` (
 
 `SortedData` excludes duplicate index values. Detectors that compare neighbours would otherwise divide by a zero time step or count a repeated timestamp as a step, so duplicates raise `DuplicateIndexError` up front, with a hint to combine them (`data.groupby(level=0).mean()`). `RangeDetector` looks at each value on its own and still accepts them.
 
-Even spacing is strict: datetime, timedelta and integer steps must match exactly, compared as integers so they stay exact above 2**53. Each step of a float index may differ from the first step by `FLOAT_TOLERANCE` (relative, 1e-3). Anything that breaks "N points = fixed time span" is large compared with a step (a missing sample doubles it), so the tolerance only has to separate rounding from a real gap and can be generous.
+Even spacing is strict: datetime, timedelta and integer steps must match exactly, compared as integers so they stay exact above 2**53. Each step of a float index may differ from the median step by `FLOAT_TOLERANCE` (relative, 1e-3). Anything that breaks "N points = fixed time span" is large compared with a step (a missing sample doubles it), so the tolerance only has to separate rounding from a real gap and can be generous.
 
 ## Alternatives Considered
 

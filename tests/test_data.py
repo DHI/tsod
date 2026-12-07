@@ -93,6 +93,13 @@ def test_float_jitter_within_tolerance_is_even():
     assert type(categorize(frame(index))) is EvenlySpacedData
 
 
+def test_float_jitter_in_the_first_step_is_even():
+    # Steps 1.0009 and 0.9991 are each within 0.1 % of the median step (1.0),
+    # though 0.18 % apart from each other.
+    index = pd.Index([0.0, 1.0009, 2.0, 3.0, 4.0])
+    assert type(categorize(frame(index))) is EvenlySpacedData
+
+
 def test_float_jitter_beyond_tolerance_is_uneven():
     index = pd.Index([0.0, 1.0, 2.0011, 3.0, 4.0])
     assert type(categorize(frame(index))) is SortedData

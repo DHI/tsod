@@ -25,8 +25,9 @@ from .custom_exceptions import UnsupportedIndexError
 FLOAT_TOLERANCE = 1e-3
 """Relative tolerance for the steps of a float index to count as equal.
 
-Each step of a float index may differ from the first step by this fraction of
-the first step. It absorbs float rounding (``np.arange(0, 10, 0.1)`` has steps
+Each step of a float index may differ from the median step by this fraction of
+the median step. The median, unlike the first step, is not thrown off by one
+jittered or missing sample. The tolerance absorbs float rounding (``np.arange(0, 10, 0.1)`` has steps
 that differ in the last digits) and still catches a missing sample, which
 doubles a step. Datetime, timedelta and integer indexes have to match
 exactly."""
@@ -85,9 +86,9 @@ class SeriesData:
         """Whether every step of the index is equal.
 
         Call only on sorted data, so every step is positive. Steps of a float
-        index may differ by `FLOAT_TOLERANCE`. Datetime, timedelta and integer
-        steps are compared as integers, never converted to float, so they stay
-        exact above 2**53.
+        index may differ from the median step by `FLOAT_TOLERANCE`. Datetime,
+        timedelta and integer steps are compared as integers, never converted
+        to float, so they stay exact above 2**53.
         """
         index = self.frame.index
         if len(index) < 2:
@@ -98,9 +99,8 @@ class SeriesData:
             values = index.to_numpy()
         steps = np.diff(values)
         if index.dtype.kind == "f":
-            return bool(
-                np.all(np.abs(steps - steps[0]) <= FLOAT_TOLERANCE * abs(steps[0]))
-            )
+            median = np.median(steps)
+            return bool(np.all(np.abs(steps - median) <= FLOAT_TOLERANCE * median))
         return bool(np.all(steps == steps[0]))
 
 
