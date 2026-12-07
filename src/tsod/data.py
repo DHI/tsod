@@ -22,13 +22,14 @@ import pandas as pd
 
 from .custom_exceptions import UnsupportedIndexError
 
-FLOAT_TOLERANCE = 1e-9
-"""Relative tolerance for a float index to count as evenly spaced.
+FLOAT_TOLERANCE = 1e-3
+"""Relative tolerance for the steps of a float index to count as equal.
 
-Evenly spaced means every step is exactly equal. A float index built as
-``np.arange(0, 10, 0.1)`` still has steps that differ in the last digits, so a
-float index only has to lie within this tolerance of an exact grid. Datetime,
-timedelta and integer indexes have to match exactly."""
+Each step of a float index may differ from the first step by this fraction of
+the first step. It absorbs float rounding (``np.arange(0, 10, 0.1)`` has steps
+that differ in the last digits) and still catches a missing sample, which
+doubles a step. Datetime, timedelta and integer indexes have to match
+exactly."""
 
 
 def _is_time_index(index: pd.Index) -> bool:
@@ -75,31 +76,26 @@ class SeriesData:
     def _is_evenly_spaced(self) -> bool:
         """Whether every step of the index is equal and non-zero.
 
-        A float index may deviate from an exact grid by `FLOAT_TOLERANCE`.
-        Checks spacing only, not order: a decreasing index with equal steps is
-        evenly spaced.
+        Steps of a float index may differ by `FLOAT_TOLERANCE`. Datetime,
+        timedelta and integer steps are compared as integers, never converted
+        to float, so they stay exact above 2**53. Checks spacing only, not
+        order: a decreasing index with equal steps is evenly spaced.
         """
         index = self.frame.index
-        if len(index) < 3:
+        if len(index) < 2:
             return True
-        if index.dtype.kind == "f":
-            values = index.to_numpy()
-            step = (values[-1] - values[0]) / (len(values) - 1)
-            grid = values[0] + step * np.arange(len(values))
-            return bool(step != 0) and bool(
-                np.allclose(
-                    values,
-                    grid,
-                    rtol=FLOAT_TOLERANCE,
-                    atol=FLOAT_TOLERANCE * abs(step),
-                )
-            )
         if isinstance(index, (pd.DatetimeIndex, pd.TimedeltaIndex)):
             values = index.asi8
         else:
             values = index.to_numpy()
         steps = np.diff(values)
-        return bool(steps[0] != 0) and bool(np.all(steps == steps[0]))
+        if steps[0] == 0:
+            return False
+        if index.dtype.kind == "f":
+            return bool(
+                np.all(np.abs(steps - steps[0]) <= FLOAT_TOLERANCE * abs(steps[0]))
+            )
+        return bool(np.all(steps == steps[0]))
 
 
 class SortedData(SeriesData):

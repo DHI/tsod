@@ -34,6 +34,11 @@ def test_duplicate_timestamps_are_sorted_but_uneven():
     assert type(categorize(frame(index))) is SortedData
 
 
+def test_duplicate_pair_is_uneven():
+    index = pd.DatetimeIndex(["2020-01-01", "2020-01-01"])
+    assert type(categorize(frame(index))) is SortedData
+
+
 def test_missing_sample_is_uneven():
     index = pd.Index([0.0, 1.0, 2.0, 4.0, 5.0])
     assert type(categorize(frame(index))) is SortedData
@@ -64,14 +69,29 @@ def test_float_rounding_in_the_index_is_even(index):
     assert type(categorize(frame(index))) is EvenlySpacedData
 
 
-def test_float_jitter_beyond_rounding_is_uneven():
-    index = pd.Index([0.0, 1.0, 2.000001, 3.0, 4.0])
+def test_float_jitter_within_tolerance_is_even():
+    index = pd.Index([0.0, 1.0, 2.0009, 3.0, 4.0])
+    assert type(categorize(frame(index))) is EvenlySpacedData
+
+
+def test_float_jitter_beyond_tolerance_is_uneven():
+    index = pd.Index([0.0, 1.0, 2.0011, 3.0, 4.0])
     assert type(categorize(frame(index))) is SortedData
 
 
 def test_integer_index_with_equal_steps_is_even():
     index = pd.Index([10, 20, 30, 40])
     assert type(categorize(frame(index))) is EvenlySpacedData
+
+
+def test_integer_steps_above_2_to_the_53_are_exact():
+    start = 2**53
+    assert type(categorize(frame(pd.Index([start, start + 1, start + 2])))) is (
+        EvenlySpacedData
+    )
+    assert type(categorize(frame(pd.Index([start, start + 1, start + 3])))) is (
+        SortedData
+    )
 
 
 def test_constant_float_index_is_uneven():
