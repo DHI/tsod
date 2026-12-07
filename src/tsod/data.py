@@ -8,7 +8,7 @@ Categories form a hierarchy, so data of a more specific category is valid
 wherever a more general one is accepted::
 
     SeriesData            datetime, timedelta or numeric index
-    └── SortedData        index sorted in increasing order
+    └── SortedData        index strictly increasing (no duplicates, no NaN)
         └── EvenlySpacedData  steps between index values are equal
 
 Construct these classes only through `categorize()`, which checks the
@@ -70,16 +70,24 @@ class SeriesData:
         ) and not pd.api.types.is_bool_dtype(index.dtype)
 
     def _is_sorted(self) -> bool:
-        """Whether the index is sorted in increasing order."""
-        return self.frame.index.is_monotonic_increasing
+        """Whether the index is strictly increasing, without NaN or NaT."""
+        index = self.frame.index
+        if index.hasnans:
+            return False
+        if isinstance(index, (pd.DatetimeIndex, pd.TimedeltaIndex)):
+            values = index.asi8
+        else:
+            values = index.to_numpy()
+        # Compare neighbours rather than np.diff, which can overflow integers.
+        return bool(np.all(values[1:] > values[:-1]))
 
     def _is_evenly_spaced(self) -> bool:
-        """Whether every step of the index is equal and non-zero.
+        """Whether every step of the index is equal.
 
-        Steps of a float index may differ by `FLOAT_TOLERANCE`. Datetime,
-        timedelta and integer steps are compared as integers, never converted
-        to float, so they stay exact above 2**53. Checks spacing only, not
-        order: a decreasing index with equal steps is evenly spaced.
+        Call only on sorted data, so every step is positive. Steps of a float
+        index may differ by `FLOAT_TOLERANCE`. Datetime, timedelta and integer
+        steps are compared as integers, never converted to float, so they stay
+        exact above 2**53.
         """
         index = self.frame.index
         if len(index) < 2:
@@ -89,8 +97,6 @@ class SeriesData:
         else:
             values = index.to_numpy()
         steps = np.diff(values)
-        if steps[0] == 0:
-            return False
         if index.dtype.kind == "f":
             return bool(
                 np.all(np.abs(steps - steps[0]) <= FLOAT_TOLERANCE * abs(steps[0]))
@@ -99,7 +105,7 @@ class SeriesData:
 
 
 class SortedData(SeriesData):
-    """Data whose index is sorted in increasing order (duplicates allowed)."""
+    """Data whose index is strictly increasing: no duplicates, no NaN or NaT."""
 
 
 class EvenlySpacedData(SortedData):

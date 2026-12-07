@@ -27,16 +27,35 @@ def test_evenly_spaced_index_of_any_supported_type(index):
     assert type(categorize(frame(index))) is EvenlySpacedData
 
 
-def test_duplicate_timestamps_are_sorted_but_uneven():
+def test_duplicate_timestamps_are_not_sorted():
     index = pd.DatetimeIndex(
         ["2020-01-01 00:00", "2020-01-01 01:00", "2020-01-01 01:00", "2020-01-01 02:00"]
     )
-    assert type(categorize(frame(index))) is SortedData
+    assert type(categorize(frame(index))) is SeriesData
 
 
-def test_duplicate_pair_is_uneven():
+def test_duplicate_pair_is_not_sorted():
     index = pd.DatetimeIndex(["2020-01-01", "2020-01-01"])
-    assert type(categorize(frame(index))) is SortedData
+    assert type(categorize(frame(index))) is SeriesData
+
+
+@pytest.mark.parametrize(
+    "index",
+    [
+        pd.Index([0.0, np.nan, 2.0]),
+        pd.DatetimeIndex(["2020-01-01", "NaT", "2020-01-02"]),
+        pd.DatetimeIndex(["NaT", "1960-01-01", "1960-01-02"]),
+    ],
+    ids=["nan", "nat", "leading-nat-before-1970"],
+)
+def test_missing_index_values_are_not_sorted(index):
+    assert type(categorize(frame(index))) is SeriesData
+
+
+def test_integer_index_spanning_the_int64_range_is_sorted():
+    info = np.iinfo(np.int64)
+    index = pd.Index([info.min + 1, info.max])
+    assert isinstance(categorize(frame(index)), SortedData)
 
 
 def test_missing_sample_is_uneven():
@@ -94,9 +113,9 @@ def test_integer_steps_above_2_to_the_53_are_exact():
     )
 
 
-def test_constant_float_index_is_uneven():
+def test_constant_float_index_is_not_sorted():
     index = pd.Index([1.0, 1.0, 1.0])
-    assert type(categorize(frame(index))) is SortedData
+    assert type(categorize(frame(index))) is SeriesData
 
 
 def test_categories_are_a_hierarchy():

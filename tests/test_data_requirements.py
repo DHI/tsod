@@ -16,6 +16,7 @@ from tsod import (
 )
 from tsod.base import Detector
 from tsod.custom_exceptions import (
+    DuplicateIndexError,
     UnevenSpacingError,
     UnsortedIndexError,
     UnsupportedIndexError,
@@ -75,6 +76,37 @@ def test_detectors_using_time_or_values_only_accept_uneven_data(detector):
 def test_neighbour_comparing_detectors_raise_on_unsorted_data(detector):
     with pytest.raises(UnsortedIndexError):
         detector.detect(unsorted_data)
+
+
+duplicate_data = pd.concat([even_data.iloc[:10], even_data.iloc[9:]])
+
+
+@pytest.mark.parametrize("detector", EVEN_SPACING + ANY_SPACING, ids=name)
+def test_neighbour_comparing_detectors_raise_on_duplicate_index(detector):
+    with pytest.raises(DuplicateIndexError, match=r"groupby\(level=0\)"):
+        detector.detect(duplicate_data)
+
+
+@pytest.mark.parametrize("detector", EVEN_SPACING + ANY_SPACING, ids=name)
+def test_neighbour_comparing_detectors_raise_on_missing_index_values(detector):
+    data = even_data.copy()
+    data.index = data.index.insert(3, pd.NaT).delete(4)
+    with pytest.raises(UnsortedIndexError, match="NaN or NaT"):
+        detector.detect(data)
+
+
+def test_unsorted_duplicates_are_reported_as_unsorted():
+    with pytest.raises(UnsortedIndexError, match="sort_index"):
+        DiffDetector().detect(duplicate_data.iloc[::-1])
+
+
+def test_range_detector_accepts_duplicate_index():
+    result = RangeDetector(max_value=1.0).detect(duplicate_data)
+    pd.testing.assert_series_equal(result, duplicate_data > 1.0)
+
+
+def test_combined_detector_with_range_only_accepts_duplicate_index():
+    CombinedDetector([RangeDetector(max_value=1.0)]).detect(duplicate_data)
 
 
 def test_range_detector_accepts_unsorted_data():

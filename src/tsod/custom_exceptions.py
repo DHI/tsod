@@ -30,12 +30,6 @@ class NotIntegerError(InvalidArgumentError):
         super().__init__(argument_name, "an integer")
 
 
-class NonUniqueTimeStampsError(Exception):
-    def __init__(self, message="Found multiple values at the same time stamp."):
-        self.message = message
-        super().__init__(self.message)
-
-
 class WrongInputSizeError(ValueError):
     pass
 
@@ -46,6 +40,10 @@ class UnsupportedIndexError(TypeError):
 
 class UnsortedIndexError(ValueError):
     """The index is not sorted in increasing order."""
+
+
+class DuplicateIndexError(ValueError):
+    """The index holds the same value more than once."""
 
 
 class UnevenSpacingError(ValueError):

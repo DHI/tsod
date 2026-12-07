@@ -8,6 +8,7 @@ import joblib
 import pandas as pd
 
 from .custom_exceptions import (
+    DuplicateIndexError,
     UnevenSpacingError,
     UnsortedIndexError,
     WrongInputDataTypeError,
@@ -35,11 +36,10 @@ def load(path: Union[str, Path]):
 def _resample_hint(index: pd.Index) -> str:
     """Suggest how to make `index` evenly spaced, using its median step."""
     if isinstance(index, (pd.DatetimeIndex, pd.TimedeltaIndex)):
+        # Only called for sorted data, so every step is positive.
         step = pd.Timedelta(index.to_series().diff().median())
-        if step > pd.Timedelta(0):
-            freq = pd.tseries.frequencies.to_offset(step).freqstr
-            return f'e.g. with data.resample("{freq}").mean()'
-        return 'e.g. with data.resample("10min").mean()'
+        freq = pd.tseries.frequencies.to_offset(step).freqstr
+        return f'e.g. with data.resample("{freq}").mean()'
     return "e.g. by interpolating onto an evenly spaced index"
 
 
@@ -51,8 +51,8 @@ class Detector(ABC):
     default), `SortedData` or `EvenlySpacedData` (see `tsod.data`). `fit()` and
     `detect()` categorize the input, check it against `requires` and pass the
     category object on: read the pandas data from `data.frame`, or
-    `data.series` for the single column given to `_fit()`. They raise `UnsortedIndexError` for unsorted data when sorted data is
-    required, and `UnevenSpacingError` for unevenly spaced data when evenly
+    `data.series` for the single column given to `_fit()`. They raise `UnsortedIndexError` (unsorted index, or NaN/NaT in it) or
+    `DuplicateIndexError` when sorted data is required, and `UnevenSpacingError` for unevenly spaced data when evenly
     spaced data is required.
     """
 
@@ -159,16 +159,32 @@ class Detector(ABC):
         if isinstance(data, self.requires):
             return data
         if issubclass(self.requires, SortedData) and not isinstance(data, SortedData):
-            raise UnsortedIndexError(
-                f"{type(self).__name__} requires an index sorted in increasing "
-                "order. Sort the data first, e.g. with data.sort_index()."
-            )
+            raise self._unsorted_error(df.index)
         # Only remaining case: evenly spaced data required, sorted data given.
         raise UnevenSpacingError(
             f"{type(self).__name__} counts data points and requires evenly "
             "spaced data, but the index steps differ. Resample the data to a "
             f"fixed step first, {_resample_hint(df.index)}. Resampling leaves "
             "NaN where samples are missing."
+        )
+
+    def _unsorted_error(self, index: pd.Index) -> ValueError:
+        """Explain why `index` is not strictly increasing."""
+        name = type(self).__name__
+        if index.hasnans:
+            return UnsortedIndexError(
+                f"{name} requires an index without missing values, but it holds "
+                "NaN or NaT. Drop those rows first, e.g. with "
+                "data[data.index.notna()]."
+            )
+        if index.is_monotonic_increasing:
+            return DuplicateIndexError(
+                f"{name} requires unique index values, but some occur more than "
+                "once. Combine them first, e.g. with data.groupby(level=0).mean()."
+            )
+        return UnsortedIndexError(
+            f"{name} requires an index sorted in increasing order. Sort the "
+            "data first, e.g. with data.sort_index()."
         )
 
     def __str__(self):
