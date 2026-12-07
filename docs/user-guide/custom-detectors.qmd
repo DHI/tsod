@@ -64,8 +64,8 @@ The class attribute `requires` declares what the detector needs. tsod checks the
 | `requires` | Guarantees | Raises otherwise | Use when the detector… |
 |---|---|---|---|
 | `SeriesData` | datetime, timedelta or numeric index, any order | `UnsupportedIndexError` | looks at each value on its own (like `RangeDetector`) |
-| `SortedData` | as above, index sorted in increasing order | `UnsortedIndexError` | compares neighbours using the time between them (like `GradientDetector`) |
-| `EvenlySpacedData` | as above, every index step exactly equal | `UnevenSpacingError` | counts points: `diff()`, `shift()`, integer `rolling()` windows (like `DiffDetector`) |
+| `SortedData` | as above, index strictly increasing: sorted, no duplicates, no NaN/NaT | `UnsortedIndexError`, `DuplicateIndexError` | compares neighbours using the time between them (like `GradientDetector`) |
+| `EvenlySpacedData` | as above, every index step exactly equal (float steps within 0.1 %) | `UnevenSpacingError` | counts points: `diff()`, `shift()`, integer `rolling()` windows (like `DiffDetector`) |
 
 The categories are nested, so evenly spaced data is also sorted data, and sorted data is also `SeriesData`. Pick the most general category that keeps your detector correct: an `EvenlySpacedData` detector forces users with gappy logger data to resample first.
 
@@ -166,8 +166,8 @@ Assign `data.frame` to a new name such as `df`, rather than writing `data = data
 `AttributeError: 'DataFrame' object has no attribute 'frame'` (or `'Series'`)
 : A pandas object was passed to `_fit()`/`_detect()` directly, by a test or by a `super()` call (steps 4 and 5).
 
-`UnsortedIndexError`, `UnevenSpacingError`
-: The input does not match the category the detector declares. Sort or resample the data, or relax `requires` if the detector does not need the guarantee. See [Index requirements](getting-started.qmd#index-requirements).
+`UnsortedIndexError`, `DuplicateIndexError`, `UnevenSpacingError`
+: The input does not match the category the detector declares. Sort, deduplicate or resample the data, or relax `requires` if the detector does not need the guarantee. See [Index requirements](getting-started.qmd#index-requirements).
 
 `UnsupportedIndexError`
 : The index is not a datetime, timedelta or numeric index. This applies to every detector, including custom ones without `requires`.

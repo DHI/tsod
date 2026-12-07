@@ -46,9 +46,15 @@ Index requirements
 ------------------
 Every detector needs a [](`pandas.DatetimeIndex`), [](`pandas.TimedeltaIndex`) or numeric index (such as the default `RangeIndex`); other indexes raise `UnsupportedIndexError`.
 
-Detectors that compare neighbouring points also need the index sorted in increasing order and raise `UnsortedIndexError` otherwise. Only `RangeDetector` accepts data in any order.
+Detectors that compare neighbouring points also need a strictly increasing index. They raise `UnsortedIndexError` for an unsorted index or one holding NaN/NaT, and `DuplicateIndexError` when an index value occurs more than once. Combine repeated timestamps first, e.g. by averaging them:
 
-`DiffDetector`, `RollingStandardDeviationDetector`, `ConstantValueDetector` and `HampelDetector` count data points rather than time, so they require evenly spaced data: every step between index values must be exactly equal. Missing samples, repeated timestamps and clock jitter all raise `UnevenSpacingError`; a float index may differ from an exact grid only by rounding error. Resample such data to a fixed step first, which leaves NaN where samples are missing:
+```python
+data = data.groupby(level=0).mean()
+```
+
+Only `RangeDetector` accepts data in any order and with duplicates.
+
+`DiffDetector`, `RollingStandardDeviationDetector`, `ConstantValueDetector` and `HampelDetector` count data points rather than time, so they require evenly spaced data: every step between index values must be exactly equal. Missing samples and clock jitter raise `UnevenSpacingError`; the steps of a float index may differ by up to 0.1 % of a step, to absorb rounding. Resample such data to a fixed step first, which leaves NaN where samples are missing:
 
 ```python
 data = data.resample("10min").mean()

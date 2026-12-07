@@ -18,15 +18,17 @@ Users still pass a `pd.Series` or `pd.DataFrame`. Internally, `fit()` and `detec
 
 ```
 SeriesData                DatetimeIndex, TimedeltaIndex or numeric index, any order
-└── SortedData            index sorted in increasing order
-    └── EvenlySpacedData  every index step exactly equal and non-zero
+└── SortedData            index strictly increasing: sorted, no duplicates, no NaN/NaT
+    └── EvenlySpacedData  every index step exactly equal
 ```
 
-Each detector declares the category it needs in the class attribute `requires` (default `SeriesData`). The base class checks the category against `requires` and raises `UnsupportedIndexError`, `UnsortedIndexError` or `UnevenSpacingError`. `UnevenSpacingError` suggests resampling at the data's median step.
+Each detector declares the category it needs in the class attribute `requires` (default `SeriesData`). The base class checks the category against `requires` and raises `UnsupportedIndexError`, `UnsortedIndexError`, `DuplicateIndexError` or `UnevenSpacingError`. `UnevenSpacingError` suggests resampling at the data's median step.
 
 `_fit()` and `_detect()` always receive the category object, hinted as `data: SeriesData`, and read the pandas data from `data.frame` or `data.series`.
 
-Even spacing is strict: datetime, timedelta and integer steps must match exactly. A float index may deviate from an exact grid by `FLOAT_TOLERANCE` (relative, 1e-9) to absorb rounding.
+`SortedData` excludes duplicate index values. Detectors that compare neighbours would otherwise divide by a zero time step or count a repeated timestamp as a step, so duplicates raise `DuplicateIndexError` up front, with a hint to combine them (`data.groupby(level=0).mean()`). `RangeDetector` looks at each value on its own and still accepts them.
+
+Even spacing is strict: datetime, timedelta and integer steps must match exactly, compared as integers so they stay exact above 2**53. Each step of a float index may differ from the first step by `FLOAT_TOLERANCE` (relative, 1e-3). Anything that breaks "N points = fixed time span" is large compared with a step (a missing sample doubles it), so the tolerance only has to separate rounding from a real gap and can be generous.
 
 ## Alternatives Considered
 
@@ -46,18 +48,16 @@ Even spacing is strict: datetime, timedelta and integer steps must match exactly
 
 ## Consequences
 
-**Positive**: Requirements are visible in one line per detector and enforced in one place. Detectors no longer check the index themselves. Errors are raised before detection and say how to fix the data. Custom detectors get the same checks by setting `requires`. Categorising costs about 1 ms for 1M points with a time index, 15 ms with a float index.
+**Positive**: Requirements are visible in one line per detector and enforced in one place. Detectors no longer check the index themselves. Errors are raised before detection and say how to fix the data. Custom detectors get the same checks by setting `requires`. Categorising costs about 3 ms for 1M points with a time index, 7 ms with a float index.
 
 **Negative**:
 
 - Breaking for custom detectors: `_fit()`/`_detect()` receive a category instead of pandas. Accessing a pandas attribute on it raises an `AttributeError` that points to `data.frame`.
-- Breaking for users: unsorted data raises in every detector except `RangeDetector`, and point-counting detectors raise on uneven data, so raw logger data must be resampled first, which leaves NaN where samples are missing.
+- Breaking for users: unsorted data and duplicate timestamps raise in every detector except `RangeDetector`, and point-counting detectors raise on uneven data, so raw logger data must be resampled first, which leaves NaN where samples are missing.
 - Calendar frequencies (monthly, yearly) are even on the calendar but not in seconds, so they raise.
 - A detector declares one requirement for both `_fit()` and `_detect()`.
 
 **Open questions** (PR #102 review):
 
 - Should `DiffDetector` accept uneven data, as ADR-003's rationale suggests?
-- Should `SortedData` reject duplicate index values?
 - How should calendar frequencies be handled?
-- Should a looser float tolerance replace the grid check?
