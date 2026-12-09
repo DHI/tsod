@@ -48,17 +48,16 @@ def normal_with_nans_and_spike(smooth):
     return data
 
 
+@pytest.mark.parametrize("n", [48, 1])
 @pytest.mark.parametrize("name", DETECTORS)
-def test_detect_returns_bool_series_like_input(name, normal_with_nans_and_spike):
-    result = (
-        DETECTORS[name]()
-        .fit(normal_with_nans_and_spike)
-        .detect(normal_with_nans_and_spike)
-    )
+def test_detect_returns_bool_series_like_input(name, n, normal_with_nans_and_spike):
+    """Also for a single point, shorter than any window or difference."""
+    data = normal_with_nans_and_spike.iloc[:n]
+    result = DETECTORS[name]().fit(normal_with_nans_and_spike).detect(data)
     assert isinstance(result, pd.Series)
     assert result.dtype == bool
-    assert result.name == normal_with_nans_and_spike.name
-    pd.testing.assert_index_equal(result.index, normal_with_nans_and_spike.index)
+    assert result.name == data.name
+    pd.testing.assert_index_equal(result.index, data.index)
 
 
 @pytest.mark.parametrize("name", DETECTORS)
