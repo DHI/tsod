@@ -26,7 +26,8 @@ from tsod import (
 )
 from tsod.base import Detector
 
-# Indexes the gradient detectors refuse today, with text expected in the error message.
+# Indexes the gradient detectors refuse, with text expected in the error message.
+# xfail: accepted today.
 GRADIENT_REFUSES = [
     pytest.param("range", "requires a DatetimeIndex", id="range"),
     pytest.param("int", "requires a DatetimeIndex", id="int"),
@@ -47,8 +48,16 @@ GRADIENT_REFUSES = [
     pytest.param(
         "datetime_duplicates", "monotonically increasing", id="datetime_duplicates"
     ),
+    pytest.param(
+        "nat",
+        "NaT",
+        id="nat",
+        marks=pytest.mark.xfail(
+            reason="#106: NaT in the index is accepted", strict=True
+        ),
+    ),
 ]
-# Indexes the gradient detectors accept today. NaT in the index is accepted.
+# Indexes the gradient detectors accept today.
 GRADIENT_ACCEPTS = [
     "datetime_even",
     "datetime_one_missing",
@@ -56,7 +65,6 @@ GRADIENT_ACCEPTS = [
     "datetime_jitter",
     "monthly",
     "tz_aware",
-    "nat",
 ]
 
 
