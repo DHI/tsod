@@ -39,7 +39,8 @@ GRADIENT_REFUSES = [
     pytest.param("float_duplicates", "requires a DatetimeIndex", id="float_duplicates"),
     pytest.param("float_with_nan", "requires a DatetimeIndex", id="float_with_nan"),
     pytest.param("timedelta", "requires a DatetimeIndex", id="timedelta"),
-    pytest.param("string", "requires a DatetimeIndex", id="string"),
+    pytest.param("period", "requires a DatetimeIndex", id="period"),
+    pytest.param("datetime_strings", "requires a DatetimeIndex", id="datetime_strings"),
     pytest.param("unsorted", "monotonically increasing", id="unsorted"),
     pytest.param("reversed", "monotonically increasing", id="reversed"),
     # Misleading message: the index is increasing, but a time is repeated

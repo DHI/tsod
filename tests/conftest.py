@@ -74,6 +74,7 @@ _INDEXES = {
         "2020-03-28", periods=48, freq="1h", tz="Europe/Copenhagen"
     ),
     "timedelta": pd.timedelta_range(0, periods=48, freq="10s"),
+    "period": pd.period_range("2020-01-01", periods=48, freq="h"),
     "nat": _HOURLY.insert(5, pd.NaT).delete(6),
     # Order and duplicates
     "unsorted": _HOURLY[[1, 0, *range(2, 48)]],
@@ -81,8 +82,8 @@ _INDEXES = {
     "int_duplicates": pd.Index(np.r_[0, 0:47] * 10),
     "float_duplicates": pd.Index(np.r_[0, 0:47] * 0.1),
     "datetime_duplicates": _HOURLY[[0, 0, *range(1, 47)]],
-    # Not numeric or time
-    "string": pd.Index([f"p{i}" for i in range(48)]),
+    # Not numeric or time: datetimes as text, as from a CSV read without parse_dates
+    "datetime_strings": pd.Index(_HOURLY.strftime("%Y-%m-%d %H:%M:%S"), dtype=object),
 }
 
 
