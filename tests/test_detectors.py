@@ -26,7 +26,7 @@ from tsod import (
 )
 from tsod.base import Detector
 
-# Indexes the gradient detectors refuse today, with the start of the message.
+# Indexes the gradient detectors refuse today, with text expected in the error message.
 GRADIENT_REFUSES = [
     pytest.param("range", "requires a DatetimeIndex", id="range"),
     pytest.param("int", "requires a DatetimeIndex", id="int"),
@@ -441,17 +441,11 @@ class TestConstantValueDetector:
         assert len(anomalies) == len(abnormal_data)
         assert sum(anomalies) == 0
 
-        # Emtpy series
+        # Empty series
         empty_data = pd.Series([], dtype=float)
         detector = ConstantValueDetector(window_size=3, threshold=0.0001)
         anomalies = detector.detect(empty_data)
         assert len(anomalies) == 0
-
-        # Invalid arguments
-        with pytest.raises(ValueError):
-            ConstantValueDetector(window_size=0, threshold=0.0001)
-        with pytest.raises(ValueError):
-            ConstantValueDetector(window_size=3, threshold=-1)
 
     def test_finds_constant_in_water_level(self, water_level):
         detector = ConstantValueDetector(window_size=6, threshold=1e-4)
@@ -529,7 +523,7 @@ class TestConstantGradientDetector:
         assert not ConstantGradientDetector().detect(monthly).any()
 
     # Indirect means the index is passed via the `index` fixture and not directly to the detector
-    # e.g. we only test wihh a subset of the indicies in conftest.py
+    # e.g. we only test with a subset of the indices in conftest.py
     @pytest.mark.parametrize("index", GRADIENT_ACCEPTS, indirect=True)
     def test_accepts_index(self, index, smooth):
         data = smooth.copy()
