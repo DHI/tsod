@@ -69,8 +69,9 @@ _INDEXES = {
     "datetime_jitter": _HOURLY
     + pd.to_timedelta(np.where(np.arange(48) % 7 == 3, 3, 0), unit="s"),
     "monthly": pd.date_range("2020-01-01", periods=48, freq="MS"),
+    # Crosses the DST change on 2020-03-29 (02:00 -> 03:00 local time)
     "tz_aware": pd.date_range(
-        "2020-01-01", periods=48, freq="1h", tz="Europe/Copenhagen"
+        "2020-03-28", periods=48, freq="1h", tz="Europe/Copenhagen"
     ),
     "timedelta": pd.timedelta_range(0, periods=48, freq="10s"),
     "nat": _HOURLY.insert(5, pd.NaT).delete(6),
