@@ -35,7 +35,6 @@ from tsod.custom_exceptions import (
 # Indexes the gradient detectors refuse, with the error and text expected in
 # its message. Order, duplicates and NaN/NaT are checked before the index type.
 GRADIENT_REFUSES = [
-    pytest.param("period", ValueError, "datetime, timedelta or numeric", id="period"),
     pytest.param(
         "datetime_strings",
         UnsupportedIndexError,
@@ -57,7 +56,7 @@ GRADIENT_REFUSES = [
     pytest.param("nat", UnsortedIndexError, "NaN or NaT", id="nat"),
 ]
 # Indexes the gradient detectors accept today: datetime and timedelta (per
-# second) and numeric (per index unit).
+# second), period (per base unit of the frequency) and numeric (per index unit).
 GRADIENT_ACCEPTS = [
     "range",
     "int",
@@ -65,6 +64,7 @@ GRADIENT_ACCEPTS = [
     "float_uneven",
     "float_large_offsets",
     "timedelta",
+    "period",
     "datetime_even",
     "datetime_one_missing",
     "datetime_uneven",
@@ -691,6 +691,20 @@ class TestGradientDetector:
         index = pd.to_timedelta([0, 10, 20], unit="s")
         data = pd.Series([0.0, 10.0, 100.0], index=index)
         anomalies = GradientDetector(max_gradient=5.0).detect(data)
+        assert anomalies.tolist() == [False, False, True]
+
+    def test_period_index_is_per_period(self):
+        # A missing month makes one step two periods long
+        index = pd.PeriodIndex(["2020-01", "2020-02", "2020-04", "2020-05"], freq="M")
+        data = pd.Series([0.0, 1.0, 3.0, 10.0], index=index)
+        anomalies = GradientDetector(max_gradient=1.5).detect(data)
+        assert anomalies.tolist() == [False, False, False, True]
+
+    def test_period_index_with_a_multiple_is_per_base_unit(self):
+        # "2h" periods: the gradient is per hour, so a rise of 2 per period is 1
+        index = pd.period_range("2020-01-01", periods=3, freq="2h")
+        data = pd.Series([0.0, 2.0, 6.0], index=index)
+        anomalies = GradientDetector(max_gradient=1.5).detect(data)
         assert anomalies.tolist() == [False, False, True]
 
     def test_fit_on_range_index_is_per_step(self):
