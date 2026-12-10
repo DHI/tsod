@@ -1,57 +1,83 @@
-from tsod.base import Detector
-import pytest
+"""Tests of each detector in src/tsod/detectors.py: one class per detector.
+
+Each class has the same sections: what the detector finds, how it handles the
+indexes of the `index` fixture (conftest.py), and its invalid arguments.
+
+The index tests record today's behaviour, also where it may change (PR #97,
+#102). A failing index test means the behaviour changed: check that it was
+meant to, then update the test.
+"""
+
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
-import os
-import subprocess
-import sys
-import textwrap
+import pytest
 
-from tsod.custom_exceptions import WrongInputDataTypeError
-from tsod.detectors import (
-    RangeDetector,
-    DiffDetector,
+import tsod
+from tsod import (
     CombinedDetector,
-    RollingStandardDeviationDetector,
-    ConstantValueDetector,
     ConstantGradientDetector,
+    ConstantValueDetector,
+    DiffDetector,
     GradientDetector,
+    RangeDetector,
+    RollingStandardDeviationDetector,
 )
+from tsod.base import Detector
 
-from tsod.hampel import HampelDetector
-
-
-from tests.data_generation import create_random_walk_with_outliers
+# Indexes the gradient detectors refuse, with text expected in the error message.
+# xfail: accepted today.
+GRADIENT_REFUSES = [
+    pytest.param("range", "requires a DatetimeIndex", id="range"),
+    pytest.param("int", "requires a DatetimeIndex", id="int"),
+    pytest.param("int_duplicates", "requires a DatetimeIndex", id="int_duplicates"),
+    pytest.param("float_even", "requires a DatetimeIndex", id="float_even"),
+    pytest.param("float_uneven", "requires a DatetimeIndex", id="float_uneven"),
+    pytest.param(
+        "float_large_offsets", "requires a DatetimeIndex", id="float_large_offsets"
+    ),
+    pytest.param("float_duplicates", "requires a DatetimeIndex", id="float_duplicates"),
+    pytest.param("float_with_nan", "requires a DatetimeIndex", id="float_with_nan"),
+    pytest.param("timedelta", "requires a DatetimeIndex", id="timedelta"),
+    pytest.param("period", "requires a DatetimeIndex", id="period"),
+    pytest.param("datetime_strings", "requires a DatetimeIndex", id="datetime_strings"),
+    pytest.param("unsorted", "monotonically increasing", id="unsorted"),
+    pytest.param("reversed", "monotonically increasing", id="reversed"),
+    pytest.param(
+        "datetime_duplicates",
+        "unique",
+        id="datetime_duplicates",
+        marks=pytest.mark.xfail(
+            reason="says 'monotonically increasing', but a time is repeated",
+            strict=True,
+        ),
+    ),
+    pytest.param(
+        "nat",
+        "NaT",
+        id="nat",
+        marks=pytest.mark.xfail(
+            reason="#106: NaT in the index is accepted", strict=True
+        ),
+    ),
+]
+# Indexes the gradient detectors accept today.
+GRADIENT_ACCEPTS = [
+    "datetime_even",
+    "datetime_one_missing",
+    "datetime_uneven",
+    "datetime_jitter",
+    "monthly",
+    "tz_aware",
+]
 
 
 @pytest.fixture
-def data_series():
-    n_steps = 100
-    (
-        time_series_with_outliers,
-        outlier_indices,
-        random_walk,
-    ) = create_random_walk_with_outliers(n_steps)
-    time = pd.date_range(start="2020", periods=n_steps, freq="1h")
-    return (
-        pd.Series(time_series_with_outliers, index=time),
-        outlier_indices,
-        pd.Series(random_walk, index=time),
-    )
-
-
-@pytest.fixture
-def range_data():
+def range_data_series():
     normal_data = np.array([0, np.nan, 1, 0, 2, np.nan, 3.14, 4])
     abnormal_data = np.array([-1.0, np.nan, 2.0, np.nan, 1.0, 0.0, 4.1, 10.0])
     expected_anomalies = np.array([True, False, False, False, False, False, True, True])
-    assert len(expected_anomalies) == len(abnormal_data)
-    return normal_data, abnormal_data, expected_anomalies
-
-
-@pytest.fixture
-def range_data_series(range_data):
-    normal_data, abnormal_data, expected_anomalies = range_data
     time = pd.date_range(start="2020", periods=len(normal_data), freq="1h")
     return (
         pd.Series(normal_data, index=time),
@@ -61,7 +87,7 @@ def range_data_series(range_data):
 
 
 @pytest.fixture
-def constant_gradient_data_series(range_data):
+def constant_gradient_data_series():
     normal_data = np.array([0, np.nan, 1, 1.1, 1.4, 1.5555, 3.14, 4])
     abnormal_data = np.array([-1, 2.0, 2.1, 2.2, 2.3, 2.4, 4, 10])
     expected_anomalies = np.array([False, True, True, True, True, True, False, False])
@@ -74,7 +100,7 @@ def constant_gradient_data_series(range_data):
 
 
 @pytest.fixture
-def constant_data_series(range_data):
+def constant_data_series():
     normal_data = np.array([0, np.nan, 1, 1.1, 1.4, 1.5555, 3.14, 4])
     abnormal_data = np.array([-1, np.nan, 1, 1, 1, 1, 4, 10])
     expected_anomalies = np.array([False, False, True, True, True, True, False, False])
@@ -86,660 +112,544 @@ def constant_data_series(range_data):
     )
 
 
-def test_base_detector_exceptions(range_data, range_data_series):
-    data, _, _ = range_data
-    data_series, _, _ = range_data_series
+class TestCombinedDetector:
+    def test_fit(self, range_data_series):
+        normal_data, abnormal_data, labels = range_data_series
+        cd = CombinedDetector([ConstantValueDetector(), RangeDetector()])
+        cd.fit(normal_data)
 
-    detector = RangeDetector()
-    pytest.raises(WrongInputDataTypeError, detector.fit, data)
+        anomalies = cd.detect(abnormal_data)
+        assert all(anomalies == labels)
 
+    def test_access_items(self):
+        cd = CombinedDetector([ConstantValueDetector(), RangeDetector()])
 
-def test_range_detector(range_data_series):
-    data, _, _ = range_data_series
+        assert isinstance(cd[0], Detector)
+        assert isinstance(cd[0], ConstantValueDetector)
+        assert isinstance(cd[1], RangeDetector)
+        assert isinstance(cd[-1], RangeDetector)
 
-    detector = RangeDetector(0, 2)
-    anomalies = detector.detect(data)
-    expected_anomalies = [False, False, False, False, False, False, True, True]
-    assert isinstance(anomalies, pd.Series)
-    assert len(anomalies) == len(data)
-    assert sum(anomalies) == 2
-    assert (anomalies == expected_anomalies).all()
+    def test_flags_what_any_detector_flags(self):
+        combined = CombinedDetector(
+            [
+                RangeDetector(min_value=0, max_value=4),
+                ConstantValueDetector(window_size=4, threshold=0.001),
+                RollingStandardDeviationDetector(),
+            ]
+        )
+        time = pd.date_range(start="2020", periods=8, freq="1h")
 
+        # 5.0, 6.0 and -1.0 are out of range
+        out_of_range = pd.Series(
+            [np.nan, 2.0, 3.0, 5.0, 6.0, 2.0, 3.0, -1.0], index=time
+        )
+        expected = [False, False, False, True, True, False, False, True]
+        assert combined.detect(out_of_range).tolist() == expected
 
-def test_range_detector_frame_1col(range_data_series):
-    data, _, _ = range_data_series
+        # four constant 2.0 values, and 5.0 is out of range
+        constant = pd.Series([1.0, 2.0, 2.0, 2.0, 2.0, 3.0, 4.0, 5.0], index=time)
+        expected = [False, True, True, True, True, False, False, True]
+        assert combined.detect(constant).tolist() == expected
 
-    # One column dataframe
-    detector = RangeDetector(0, 2)
-    anomalies = detector.detect(data.to_frame())
-    expected_anomalies = [False, False, False, False, False, False, True, True]
+    def test_spike_is_flagged(self, smooth, smooth_with_spike):
+        detector = CombinedDetector([RangeDetector(), DiffDetector()]).fit(smooth)
+        assert detector.detect(smooth_with_spike).iloc[24]
 
-    assert isinstance(anomalies, pd.DataFrame)
-    assert anomalies.shape == (len(data), 1)
-    assert anomalies.iloc[:, 0].sum() == 2
-    assert expected_anomalies == anomalies.iloc[:, 0].values.tolist()
+    def test_load_detector_saved_by_earlier_version(self):
+        path = Path(__file__).parent / "data" / "combined.joblib"
+        loaded = tsod.load(path)
+        assert isinstance(loaded, CombinedDetector)
 
+    def test_example_data(self):
+        # example.csv is also used by the Getting started notebook and docs page
+        path = Path(__file__).parent / "data" / "example.csv"
+        series = pd.read_csv(path, parse_dates=True, index_col=0).iloc[:, 0]
+        combined = CombinedDetector(
+            [RangeDetector(max_value=2.0), ConstantValueDetector()]
+        )
+        result = combined.detect(series)
+        assert result.dtype == bool
+        pd.testing.assert_index_equal(result.index, series.index)
+        assert result.any()
 
-def test_range_detector_frame_multicol(range_data_series):
-    data, _, _ = range_data_series
-    # Multi column dataframe
-    detector = RangeDetector(0, 2)
-    df = pd.DataFrame({"col1": data, "col2": data * 2})
-    anomalies = detector.detect(df)
-    expected_anomalies = [
-        [False, False, False, False, False, False, True, True],
-        [False, False, False, False, True, False, True, True],
-    ]
+    # --- Index: ignored, as long as its detectors ignore it -------------------
 
-    assert isinstance(anomalies, pd.DataFrame)
-    assert list(anomalies.columns) == ["col1", "col2"]
-    assert anomalies.shape == (len(data), 2)
-    assert anomalies["col1"].sum() == 2
-    assert anomalies["col2"].sum() == 3
-    assert expected_anomalies == anomalies.T.values.tolist()
+    def test_index_is_ignored(self, index, smooth, smooth_with_spike):
+        expected = (
+            CombinedDetector([RangeDetector(), DiffDetector()])
+            .fit(smooth)
+            .detect(smooth_with_spike)
+        )
+        assert expected.iloc[24]  # the spike is flagged on the hourly index
 
+        result = (
+            CombinedDetector([RangeDetector(), DiffDetector()])
+            .fit(smooth.set_axis(index))
+            .detect(smooth_with_spike.set_axis(index))
+        )
+        pd.testing.assert_index_equal(result.index, index)
+        assert result.tolist() == expected.tolist()
 
-def test_range_detector_autoset(range_data_series):
-    data, _, _ = range_data_series
+    # --- Invalid arguments ----------------------------------------------------
 
-    anomalies = RangeDetector(min_value=3).detect(data)
-    assert sum(anomalies) == 4
-
-    anomalies = RangeDetector(max_value=3).detect(data)
-    assert sum(anomalies) == 2
-
-
-def test_combined_fit(range_data_series):
-    normal_data, abnormal_data, labels = range_data_series
-    cd = CombinedDetector([ConstantValueDetector(), RangeDetector()])
-    cd.fit(normal_data)
-
-    anomalies = cd.detect(abnormal_data)
-    assert all(anomalies == labels)
-
-
-def test_combined_fit_frame(range_data_series):
-    normal_data, abnormal_data, labels = range_data_series
-    cd = CombinedDetector([ConstantValueDetector(), RangeDetector()])
-    cd.fit(normal_data)
-    df = pd.DataFrame({"normal": normal_data, "abnormal": abnormal_data})
-    anomalies = cd.detect(df)
-
-    assert anomalies["normal"].tolist() == [False] * len(
-        labels
-    )  # should be normal data
-    assert anomalies["abnormal"].tolist() == labels.tolist()
-
-
-def test_combined_wrong_type():
-    with pytest.raises(ValueError):
-        CombinedDetector([ConstantValueDetector, RangeDetector()])  # type: ignore  # noqa
+    def test_wrong_type(self):
+        with pytest.raises(ValueError):
+            CombinedDetector([ConstantValueDetector, RangeDetector()])  # type: ignore  # noqa
 
 
-def test_combined_access_items():
-    cd = CombinedDetector([ConstantValueDetector(), RangeDetector()])
+class TestRangeDetector:
+    def test_min_max(self, range_data_series):
+        data, _, _ = range_data_series
 
-    assert isinstance(cd[0], Detector)
-    assert isinstance(cd[0], ConstantValueDetector)
-    assert isinstance(cd[1], RangeDetector)
-    assert isinstance(cd[-1], RangeDetector)
+        detector = RangeDetector(0, 2)
+        anomalies = detector.detect(data)
+        expected_anomalies = [False, False, False, False, False, False, True, True]
+        assert isinstance(anomalies, pd.Series)
+        assert len(anomalies) == len(data)
+        assert sum(anomalies) == 2
+        assert (anomalies == expected_anomalies).all()
+
+    def test_only_min_or_max(self, range_data_series):
+        data, _, _ = range_data_series
+
+        anomalies = RangeDetector(min_value=3).detect(data)
+        assert sum(anomalies) == 4
+
+        anomalies = RangeDetector(max_value=3).detect(data)
+        assert sum(anomalies) == 2
+
+    def test_quantiles(self):
+        rng = np.random.default_rng(42)
+
+        train = rng.normal(size=1000)
+        test = rng.normal(size=1000)
+
+        train[42] = -6.5
+        train[560] = 10.5
+
+        test[142] = -4.5
+        test[960] = 5.5
+
+        normal_data_incl_two_outliers = pd.Series(train)
+        test_data = pd.Series(test)
+
+        # all test data is within range of train data, no anomalies detected
+        nqdetector = RangeDetector().fit(normal_data_incl_two_outliers)
+        detected_anomalies = nqdetector.detect(test_data)
+        assert sum(detected_anomalies) == 0
+
+        # exclude extreme values
+        detector = RangeDetector(quantiles=[0.001, 0.999]).fit(
+            normal_data_incl_two_outliers
+        )
+        detected_anomalies = detector.detect(test_data)
+        assert sum(detected_anomalies) == 2
+        assert detector._min > normal_data_incl_two_outliers.min()
+        assert detector._max < normal_data_incl_two_outliers.max()
+
+    def test_spike_is_flagged(self, smooth, smooth_with_spike):
+        detector = RangeDetector().fit(smooth)
+        assert detector.detect(smooth_with_spike).iloc[24]
+
+    def test_finds_out_of_range_and_spike_in_water_level(self, water_level):
+        detector = RangeDetector().fit(water_level["clean"])
+        flagged = detector.detect(water_level["water_level"])
+        assert flagged[water_level["anomaly"] == "out_of_range"].all()
+        assert flagged[water_level["anomaly"] == "spike"].all()
+
+    # --- Index: ignored, each value is checked on its own ---------------------
+
+    def test_index_is_ignored(self, index, smooth, smooth_with_spike):
+        expected = RangeDetector().fit(smooth).detect(smooth_with_spike)
+        assert expected.iloc[24]  # the spike is flagged on the hourly index
+
+        result = (
+            RangeDetector()
+            .fit(smooth.set_axis(index))
+            .detect(smooth_with_spike.set_axis(index))
+        )
+        pd.testing.assert_index_equal(result.index, index)
+        assert result.tolist() == expected.tolist()
+
+    # --- Invalid arguments ----------------------------------------------------
+
+    @pytest.mark.xfail(reason="raises AssertionError", strict=True)
+    def test_quantiles_outside_0_1(self):
+        with pytest.raises(ValueError):
+            RangeDetector(quantiles=[-0.1, 1.0])
+
+    @pytest.mark.xfail(reason="not checked", strict=True)
+    def test_min_above_max(self):
+        with pytest.raises(ValueError):
+            RangeDetector(min_value=2.0, max_value=1.0)
 
 
-def test_range_detector_quantile():
-    rng = np.random.default_rng(42)
+class TestDiffDetector:
+    def test_fit(self, range_data_series):
+        normal_data, abnormal_data, expected_anomalies = range_data_series
 
-    train = rng.normal(size=1000)
-    test = rng.normal(size=1000)
+        detector = DiffDetector().fit(normal_data)
+        detected_anomalies = detector.detect(abnormal_data)
+        assert sum(detected_anomalies) == 2
 
-    train[42] = -6.5
-    train[560] = 10.5
+    def test_fit_negative_direction(self, range_data_series):
+        normal_data, abnormal_data, _ = range_data_series
+        normal_data.iloc[:] = [0, 1, 2, 3, 4, 5, 6, 7]
+        detector = DiffDetector(direction="negative").fit(
+            normal_data
+        )  # pos max=2, neg_max=-1
+        abnormal_data.iloc[4] = 2.0  # neg jump iloc[4->5] with -2
+        detected_anomalies = detector.detect(abnormal_data)
+        expected_is_anomaly = np.array(
+            [False, False, False, False, False, True, False, False]
+        )
+        assert all(detected_anomalies.values == expected_is_anomaly)
 
-    test[142] = -4.5
-    test[960] = 5.5
+    def test_fit_positive_direction_on_all_negative(self, range_data_series):
+        normal_data, abnormal_data, _ = range_data_series
+        normal_data.iloc[:] = [0, -1, -2, -3, -4, -5, -6, -7]
+        detector = DiffDetector(direction="positive").fit(
+            normal_data
+        )  # max_diff set to 0
+        detected_anomalies = detector.detect(abnormal_data)
+        expected_is_anomaly = np.array(
+            [False, False, False, False, False, False, True, True]
+        )
+        assert all(detected_anomalies.values == expected_is_anomaly)
 
-    normal_data_incl_two_outliers = pd.Series(train)
-    test_data = pd.Series(test)
+    def test_spike_is_flagged(self, smooth, smooth_with_spike):
+        detector = DiffDetector().fit(smooth)
+        assert detector.detect(smooth_with_spike).iloc[24]
 
-    # all test data is within range of train data, no anomalies detected
-    nqdetector = RangeDetector().fit(normal_data_incl_two_outliers)
-    detected_anomalies = nqdetector.detect(test_data)
-    assert sum(detected_anomalies) == 0
+    def test_finds_spike_in_water_level(self, water_level):
+        detector = DiffDetector().fit(water_level["clean"])
+        flagged = detector.detect(water_level["water_level"])
+        assert flagged[water_level["anomaly"] == "spike"].all()
 
-    # exclude extreme values
-    detector = RangeDetector(quantiles=[0.001, 0.999]).fit(
-        normal_data_incl_two_outliers
+    # --- Index: ignored, the difference is taken between neighbour points -----
+
+    def test_index_is_ignored(self, index, smooth, smooth_with_spike):
+        expected = DiffDetector().fit(smooth).detect(smooth_with_spike)
+        assert expected.iloc[24]  # the spike is flagged on the hourly index
+
+        result = (
+            DiffDetector()
+            .fit(smooth.set_axis(index))
+            .detect(smooth_with_spike.set_axis(index))
+        )
+        pd.testing.assert_index_equal(result.index, index)
+        assert result.tolist() == expected.tolist()
+
+    # --- Invalid arguments ----------------------------------------------------
+
+    def test_invalid_direction(self):
+        with pytest.raises(ValueError):
+            DiffDetector(direction="up")
+
+
+class TestRollingStandardDeviationDetector:
+    def test_fit_and_max_std(self):
+        rng = np.random.default_rng(42)
+        normal_data = pd.Series(rng.normal(scale=1.0, size=1000)) + 10.0 * np.sin(
+            np.linspace(0, 10, num=1000)
+        )
+        abnormal_data = pd.Series(rng.normal(scale=2.0, size=100))
+
+        all_data = pd.concat([normal_data, abnormal_data], ignore_index=True)
+
+        detector = RollingStandardDeviationDetector()
+        anomalies = detector.detect(normal_data)
+        assert sum(anomalies) == 0
+
+        detector.fit(normal_data)
+        anomalies = detector.detect(normal_data)
+        assert sum(anomalies) == 0
+
+        anomalies = detector.detect(all_data)
+        assert sum(anomalies) > 0
+
+        # Manual specification
+        detector = RollingStandardDeviationDetector(max_std=2.0)
+        anomalies = detector.detect(normal_data)
+        assert sum(anomalies) == 0
+
+        anomalies = detector.detect(all_data)
+        assert sum(anomalies) > 0
+
+    def test_spike_is_flagged(self, smooth, smooth_with_spike):
+        detector = RollingStandardDeviationDetector().fit(smooth)
+        assert detector.detect(smooth_with_spike).iloc[24]
+
+    def test_finds_noise_in_water_level(self, water_level):
+        detector = RollingStandardDeviationDetector(window_size=6)
+        detector.fit(water_level["clean"])
+        flagged = detector.detect(water_level["water_level"])
+        assert flagged[water_level["anomaly"] == "noise"].all()
+
+    # --- Index: ignored, the window counts points -----------------------------
+
+    def test_index_is_ignored(self, index, smooth, smooth_with_spike):
+        expected = (
+            RollingStandardDeviationDetector().fit(smooth).detect(smooth_with_spike)
+        )
+        assert expected.iloc[24]  # the spike is flagged on the hourly index
+
+        result = (
+            RollingStandardDeviationDetector()
+            .fit(smooth.set_axis(index))
+            .detect(smooth_with_spike.set_axis(index))
+        )
+        pd.testing.assert_index_equal(result.index, index)
+        assert result.tolist() == expected.tolist()
+
+    # --- Invalid arguments ----------------------------------------------------
+
+    @pytest.mark.xfail(reason="not checked", strict=True)
+    def test_window_size_zero(self):
+        with pytest.raises(ValueError):
+            RollingStandardDeviationDetector(window_size=0)
+
+
+class TestConstantValueDetector:
+    def test_window_size(self, constant_data_series):
+        good_data, abnormal_data, _ = constant_data_series
+
+        detector = ConstantValueDetector(2, 0.0001)
+        anomalies = detector.detect(good_data)
+
+        assert len(anomalies) == len(good_data)
+        assert sum(anomalies) == 0
+
+        detector = ConstantValueDetector(3, 0.0001)
+        anomalies = detector.detect(abnormal_data)
+
+        assert len(anomalies) == len(abnormal_data)
+        assert sum(anomalies) == 4
+
+        detector = ConstantValueDetector(4, 0.0001)
+        anomalies = detector.detect(abnormal_data)
+
+        assert len(anomalies) == len(abnormal_data)
+        assert sum(anomalies) == 4
+
+    def test_large_threshold(self, constant_data_series):
+        good_data, abnormal_data, _ = constant_data_series
+
+        detector = ConstantValueDetector(2, 0.1)
+        anomalies = detector.detect(good_data)
+
+        assert len(anomalies) == len(good_data)
+        assert sum(anomalies) == 0
+
+        detector = ConstantValueDetector(window_size=3, threshold=3)
+        anomalies = detector.detect(abnormal_data)
+
+        assert len(anomalies) == len(abnormal_data)
+        assert [False, False, True, True, True, True, True, False] == anomalies.tolist()
+
+    def test_edge_cases(self, constant_data_series):
+        # Edge case: window size larger than data length
+        _, abnormal_data, _ = constant_data_series
+        detector = ConstantValueDetector(window_size=20, threshold=0.0001)
+        anomalies = detector.detect(abnormal_data)
+        assert len(anomalies) == len(abnormal_data)
+        assert sum(anomalies) == 0
+
+        # Empty series
+        empty_data = pd.Series([], dtype=float)
+        detector = ConstantValueDetector(window_size=3, threshold=0.0001)
+        anomalies = detector.detect(empty_data)
+        assert len(anomalies) == 0
+
+    def test_finds_constant_in_water_level(self, water_level):
+        detector = ConstantValueDetector(window_size=6, threshold=1e-4)
+        detector.fit(water_level["clean"])
+        flagged = detector.detect(water_level["water_level"])
+        assert flagged[water_level["anomaly"] == "constant"].all()
+
+    # --- Index: ignored, the window counts points -----------------------------
+
+    def test_index_is_ignored(self, index, smooth):
+        data = smooth.copy()
+        data.iloc[20:25] = 1.0  # five constant values
+        expected = ConstantValueDetector().detect(data)
+        assert expected.iloc[20:25].all()
+
+        result = ConstantValueDetector().detect(data.set_axis(index))
+        pd.testing.assert_index_equal(result.index, index)
+        assert result.tolist() == expected.tolist()
+
+    # --- Invalid arguments ----------------------------------------------------
+
+    def test_window_size_below_2(self):
+        with pytest.raises(ValueError):
+            ConstantValueDetector(window_size=1)
+
+    def test_negative_threshold(self):
+        with pytest.raises(ValueError):
+            ConstantValueDetector(threshold=-1)
+
+
+class TestConstantGradientDetector:
+    def test_window_size(self, constant_gradient_data_series):
+        good_data, abnormal_data, _ = constant_gradient_data_series
+
+        detector = ConstantGradientDetector(3)
+        anomalies = detector.detect(good_data)
+
+        assert len(anomalies) == len(good_data)
+        assert sum(anomalies) == 0
+
+        detector = ConstantGradientDetector(3)
+        anomalies = detector.detect(abnormal_data)
+
+        assert len(anomalies) == len(abnormal_data)
+        assert sum(anomalies) == 5
+
+    def test_finds_interpolated_in_water_level(self, water_level):
+        detector = ConstantGradientDetector(window_size=10).fit(water_level["clean"])
+        flagged = detector.detect(water_level["water_level"])
+        assert flagged[water_level["anomaly"] == "interpolated"].all()
+
+    # --- Index: needs an increasing DatetimeIndex, steps may differ -----------
+
+    def test_non_uniform_dt(self):
+        ind = pd.DatetimeIndex(
+            [
+                "2020-01-01 01:00:30",
+                "2020-01-01 01:01:00",
+                "2020-01-01 01:02:00",
+                "2020-01-01 01:03:00",
+                "2020-01-01 01:04:30",
+            ]
+        )
+        x = pd.Series(index=ind, data=[30, 60, 120, 180, 270])
+        anoms = ConstantGradientDetector(window_size=2).detect(x)
+        assert anoms.sum() == 5
+
+    @pytest.mark.xfail(
+        reason="PR #98: the threshold is absolute on gradients per second, "
+        "so slow changes look constant",
+        strict=True,
     )
-    detected_anomalies = detector.detect(test_data)
-    assert sum(detected_anomalies) == 2
-    assert detector._min > normal_data_incl_two_outliers.min()
-    assert detector._max < normal_data_incl_two_outliers.max()
-
-
-def test_diff_detector_autoset(range_data_series):
-    normal_data, abnormal_data, expected_anomalies = range_data_series
-
-    detector = DiffDetector().fit(normal_data)
-    detected_anomalies = detector.detect(abnormal_data)
-    assert sum(detected_anomalies) == 2
-
-
-def test_diff_detector_autoset_neg(range_data_series):
-    normal_data, abnormal_data, _ = range_data_series
-    normal_data.iloc[:] = [0, 1, 2, 3, 4, 5, 6, 7]
-    detector = DiffDetector(direction="negative").fit(
-        normal_data
-    )  # pos max=2, neg_max=-1
-    abnormal_data.iloc[4] = 2.0  # neg jump iloc[4->5] with -2
-    detected_anomalies = detector.detect(abnormal_data)
-    expected_is_anomaly = np.array(
-        [False, False, False, False, False, True, False, False]
-    )
-    assert all(detected_anomalies.values == expected_is_anomaly)
-
-
-def test_diff_autoset_on_all_negative(range_data_series):
-    normal_data, abnormal_data, _ = range_data_series
-    normal_data.iloc[:] = [0, -1, -2, -3, -4, -5, -6, -7]
-    detector = DiffDetector(direction="positive").fit(normal_data)  # max_diff set to 0
-    detected_anomalies = detector.detect(abnormal_data)
-    expected_is_anomaly = np.array(
-        [False, False, False, False, False, False, True, True]
-    )
-    assert all(detected_anomalies.values == expected_is_anomaly)
-
-
-def test_diff_detector_autoset_frame(range_data_series):
-    normal_data, abnormal_data, expected_anomalies = range_data_series
-
-    df = pd.DataFrame({"normal": normal_data, "abnormal": abnormal_data})
-
-    detector = DiffDetector().fit(normal_data)
-    detected_anomalies = detector.detect(df)
-    assert detected_anomalies["abnormal"].sum() == 2
-    assert detected_anomalies["normal"].sum() == 0
-
-
-def test_combined_detector():
-    path_to_tests_super_folder = os.path.abspath(__file__).split("tests")[0]
-    df = pd.read_csv(
-        os.path.join(path_to_tests_super_folder, "tests", "data", "example.csv"),
-        parse_dates=True,
-        index_col=0,
-    )
-    combined = CombinedDetector(
-        [
-            ConstantValueDetector(),
-            RangeDetector(max_value=2.0),
-        ]
-    )
-
-    series = df.value
-    res = combined.detect(series)
-    assert isinstance(res, pd.Series)
-
-    res = combined.detect(df)
-    assert isinstance(res, pd.DataFrame)
-
-
-def test_combined_detector_multicol_results():
-    """Test CombinedDetector with RangeDetector and ConstantValueDetector on 2-column DataFrame"""
-    # Create test data for column 1: has range violations (values outside 0-4 range)
-    col1_data = np.array(
-        [np.nan, 2.0, 3.0, 5.0, 6.0, 2.0, 3.0, -1.0]
-    )  # 5.0, 6.0, -1.0 are out of range
-
-    # Create test data for column 2: has constant values (four consecutive 2.0s) and range violation at last index
-    col2_data = np.array(
-        [1.0, 2.0, 2.0, 2.0, 2.0, 3.0, 4.0, 5.0]
-    )  # 2.0, 2.0, 2.0, 2.0 are constant, 5.0 is out of range
-
-    time = pd.date_range(start="2020", periods=len(col1_data), freq="1h")
-    df = pd.DataFrame({"col1": col1_data, "col2": col2_data}, index=time)
-
-    # Combined detector with RangeDetector (0-4) and ConstantValueDetector (window=4, threshold=0.001)
-    combined = CombinedDetector(
-        [
-            RangeDetector(min_value=0, max_value=4),
-            ConstantValueDetector(window_size=4, threshold=0.001),
-            RollingStandardDeviationDetector(),
-        ]
-    )
-
-    anomalies = combined.detect(df)
-
-    # Verify output structure
-    assert isinstance(anomalies, pd.DataFrame)
-    assert anomalies.shape == df.shape
-    assert list(anomalies.columns) == ["col1", "col2"]
-
-    assert anomalies["col1"].sum() == 3  # 3 range violations
-    assert (
-        anomalies["col2"].sum() == 5
-    )  # 4 constant value violations + 1 range violation
-
-
-def test_rollingstddev_detector():
-    rng = np.random.default_rng(42)
-    normal_data = pd.Series(rng.normal(scale=1.0, size=1000)) + 10.0 * np.sin(
-        np.linspace(0, 10, num=1000)
-    )
-    abnormal_data = pd.Series(rng.normal(scale=2.0, size=100))
-
-    all_data = pd.concat([normal_data, abnormal_data])
-
-    detector = RollingStandardDeviationDetector()
-    anomalies = detector.detect(normal_data)
-    assert sum(anomalies) == 0
-
-    detector.fit(normal_data)
-    anomalies = detector.detect(normal_data)
-    assert sum(anomalies) == 0
-
-    anomalies = detector.detect(all_data)
-    assert sum(anomalies) > 0
-
-    # Manual specification
-    detector = RollingStandardDeviationDetector(max_std=2.0)
-    anomalies = detector.detect(normal_data)
-    assert sum(anomalies) == 0
-
-    anomalies = detector.detect(all_data)
-    assert sum(anomalies) > 0
-
-
-def test_rollingstddev_detector_frame():
-    rng = np.random.default_rng(42)
-    normal_data = pd.Series(rng.normal(scale=1.0, size=1000)) + 10.0 * np.sin(
-        np.linspace(0, 10, num=1000)
-    )
-    abnormal_data = pd.Series(rng.normal(scale=10000.0, size=1000))
-    df = pd.DataFrame({"normal": normal_data, "abnormal": abnormal_data})
-
-    detector = RollingStandardDeviationDetector()
-    anomalies = detector.detect(df)
-    assert anomalies["normal"].sum() == 0
-    assert anomalies["abnormal"].sum() == 0
-
-    detector.fit(normal_data)
-    anomalies = detector.detect(df)
-    assert anomalies["normal"].sum() == 0
-    assert anomalies["abnormal"].sum() > 0
-
-
-def test_hampel_detector(data_series):
-    data_with_anomalies, expected_anomalies_indices, _ = data_series
-    detector = HampelDetector()
-    anomalies = detector.detect(data_with_anomalies)
-    anomalies_indices = np.array(np.where(anomalies)).flatten()
-    # Validate if the found anomalies are also in the expected anomaly set
-    # NB Not necessarily all of them
-    assert all(i in expected_anomalies_indices for i in anomalies_indices)
-
-
-def test_hampel_detector_frame(data_series):
-    data_with_anomalies, expected_anomalies_indices, _ = data_series
-    data_with_anomalies_frame = pd.DataFrame(
-        {"col1": data_with_anomalies, "col2": data_with_anomalies}
-    )
-
-    detector = HampelDetector()
-    anomalies = detector.detect(data_with_anomalies_frame)
-    for col in anomalies.columns:
-        anomalies_indices = np.array(np.where(anomalies[col])).flatten()
-        assert all(i in expected_anomalies_indices for i in anomalies_indices)
-
-
-def test_tsod_usable_without_numba():
-    # Run in a separate interpreter, so that blocking numba does not affect other tests
-    code = textwrap.dedent(
-        """
-        import sys
-        sys.modules["numba"] = None  # simulate an environment without numba
-
-        import pandas as pd
-        import tsod
-
-        data = pd.Series([1.0, 2.0, 100.0, 3.0])
-        anomalies = tsod.RangeDetector(min_value=0.0, max_value=10.0).detect(data)
-        assert anomalies.tolist() == [False, False, True, False]
-
-        # Creating a HampelDetector works; only detection requires numba
-        detector = tsod.HampelDetector()
-        try:
-            detector.detect(data)
-        except ImportError as e:
-            assert "numba" in str(e)
-        else:
-            raise AssertionError("HampelDetector.detect() should raise ImportError without numba")
-
-        # A detector restored with tsod.load() behaves the same
-        import os, tempfile
-        path = os.path.join(tempfile.mkdtemp(), "hampel.joblib")
-        detector.save(path)
-        try:
-            tsod.load(path).detect(data)
-        except ImportError as e:
-            assert "numba" in str(e)
-        else:
-            raise AssertionError("loaded HampelDetector.detect() should raise ImportError without numba")
-        """
-    )
-    result = subprocess.run(
-        [sys.executable, "-c", code], capture_output=True, text=True
-    )
-    assert result.returncode == 0, result.stderr
-
-
-def test_constant_value_detector(constant_data_series):
-    good_data, abnormal_data, _ = constant_data_series
-
-    detector = ConstantValueDetector(2, 0.0001)
-    anomalies = detector.detect(good_data)
-
-    assert len(anomalies) == len(good_data)
-    assert sum(anomalies) == 0
-
-    detector = ConstantValueDetector(3, 0.0001)
-    anomalies = detector.detect(abnormal_data)
-
-    assert len(anomalies) == len(abnormal_data)
-    assert sum(anomalies) == 4
-
-    detector = ConstantValueDetector(4, 0.0001)
-    anomalies = detector.detect(abnormal_data)
-
-    assert len(anomalies) == len(abnormal_data)
-    assert sum(anomalies) == 4
-
-
-def test_constant_value_detector_large_threshold(constant_data_series):
-    good_data, abnormal_data, _ = constant_data_series
-
-    detector = ConstantValueDetector(2, 0.1)
-    anomalies = detector.detect(good_data)
-
-    assert len(anomalies) == len(good_data)
-    assert sum(anomalies) == 0
-
-    detector = ConstantValueDetector(window_size=3, threshold=3)
-    anomalies = detector.detect(abnormal_data)
-
-    assert len(anomalies) == len(abnormal_data)
-    assert [False, False, True, True, True, True, True, False] == anomalies.tolist()
-
-
-def test_constant_value_detector_dataframe(constant_data_series):
-    good_data, abnormal_data, expected_anomalies = constant_data_series
-
-    good_bad_frame = pd.concat(
-        [good_data.rename("good_col"), abnormal_data.rename("bad_col")], axis=1
-    )
-
-    # Test on good data
-    detector = ConstantValueDetector(3, 0.1)
-    anomalies = detector.detect(good_bad_frame)
-    assert type(anomalies) is pd.DataFrame
-    assert anomalies.shape == good_bad_frame.shape
-    assert anomalies["good_col"].sum() == 0
-    assert anomalies["bad_col"].to_list() == expected_anomalies.tolist()
-
-    # Test on data frame with one col
-    detector = ConstantValueDetector(3, 0.1)
-    anomalies = detector.detect(good_bad_frame[["bad_col"]])
-    assert type(anomalies) is pd.DataFrame
-    assert anomalies.shape == (len(abnormal_data), 1)
-    assert anomalies["bad_col"].to_list() == expected_anomalies.tolist()
-
-
-def test_constant_value_detector_edge_cases(constant_data_series):
-    # Edge case: window size larger than data length
-    _, abnormal_data, _ = constant_data_series
-    detector = ConstantValueDetector(window_size=20, threshold=0.0001)
-    anomalies = detector.detect(abnormal_data)
-    assert len(anomalies) == len(abnormal_data)
-    assert sum(anomalies) == 0
-
-    # Emtpy series
-    empty_data = pd.Series([], dtype=float)
-    detector = ConstantValueDetector(window_size=3, threshold=0.0001)
-    anomalies = detector.detect(empty_data)
-    assert len(anomalies) == 0
-
-    # Invalid arguments
-    with pytest.raises(ValueError):
-        ConstantValueDetector(window_size=0, threshold=0.0001)
-    with pytest.raises(ValueError):
-        ConstantValueDetector(window_size=3, threshold=-1)
-
-
-def test_constant_gradient_detector(constant_gradient_data_series):
-    good_data, abnormal_data, _ = constant_gradient_data_series
-
-    detector = ConstantGradientDetector(3)
-    anomalies = detector.detect(good_data)
-
-    assert len(anomalies) == len(good_data)
-    assert sum(anomalies) == 0
-
-    detector = ConstantGradientDetector(3)
-    anomalies = detector.detect(abnormal_data)
-
-    assert len(anomalies) == len(abnormal_data)
-    assert sum(anomalies) == 5
-
-
-def test_constant_gradient_detector_frame(constant_gradient_data_series):
-    good_data, abnormal_data, _ = constant_gradient_data_series
-
-    df = pd.DataFrame({"normal": good_data, "abnormal": abnormal_data})
-    detector = ConstantGradientDetector(3)
-    anomalies = detector.detect(df)
-
-    assert anomalies.shape == df.shape
-    assert anomalies["normal"].sum() == 0
-    assert anomalies["abnormal"].sum() == 5
-
-
-def test_gradient_detector_constant_gradient(constant_gradient_data_series):
-    good_data, _, _ = constant_gradient_data_series
-
-    detector = GradientDetector(1.0)
-    anomalies = detector.detect(good_data)
-
-    assert len(anomalies) == len(good_data)
-    assert sum(anomalies) == 0
-
-
-def test_gradient_detector_constant_gradient_frame(constant_gradient_data_series):
-    good_data, _, _ = constant_gradient_data_series
-
-    detector = GradientDetector(1.0, direction="positive")
-    df = pd.DataFrame({"normal": good_data, "abnormal": good_data})
-    df.iloc[3, 1] = 5000  # introduce an anomaly in one column
-    anomalies = detector.detect(df)
-
-    assert anomalies.shape == df.shape
-    assert anomalies["normal"].sum() == 0
-    assert anomalies["abnormal"].sum() == 1
-    assert anomalies.loc[df.index[3], "abnormal"] is np.True_
-
-
-def test_gradient_detector_sudden_jump():
-    normal_data = np.array(
-        [
-            -0.5,
-            -0.6,
-            0.6,
-            0.6,
-            0.1,
-            0.6,
-            0.4,
-            0.8,
-            0.7,
-            1.5,
-            1.6,
-            1.1,
-            0.3,
-            2.1,
-            0.7,
-            0.3,
-            -1.7,
-            -0.3,
-            0.0,
-            -1.0,
-        ]
-    )
-    abnormal_data = np.array(
-        [
-            -0.5,
-            -1.5,
-            1.5,
-            0.6,
-            0.1,
-            0.6,
-            0.4,
-            0.8,
-            0.7,
-            1.5,
-            1.6,
-            1.1,
-            0.3,
-            2.1,
-            0.7,
-            0.3,
-            -1.7,
-            -0.3,
-            0.0,
-            -1.0,
-        ]
-    )
-
-    expected_anomalies = np.repeat(False, len(normal_data))
-    expected_anomalies[2] = True
-    time = pd.date_range(start="2020", periods=len(normal_data), freq="1h")
-
-    normal_data = pd.Series(normal_data, index=time)
-    abnormal_data = pd.Series(abnormal_data, index=time)
-
-    detector = GradientDetector()
-
-    anomalies = detector.detect(normal_data)
-    assert sum(anomalies) == 0
-
-    # Default is to accept any gradient
-    anomalies = detector.detect(abnormal_data)
-    assert sum(anomalies) == 0
-
-    # Max gradient 2.0/h
-    detector.fit(normal_data)
-    anomalies = detector.detect(abnormal_data)
-    assert sum(anomalies) == 1
-
-    # Fit and detect with direction positive
-    detector = GradientDetector(direction="positive")
-    detector.fit(normal_data)  # max 1.7
-    anomalies = detector.detect(abnormal_data)
-    assert detector._max_gradient * 3600 == normal_data.diff().max()
-    assert sum(anomalies) == 1
-    assert anomalies.iloc[2] is np.True_
-
-    # Fit and detect with direction negative
-    detector = GradientDetector(direction="negative")
-    detector.fit(normal_data)  # min -1.4
-    anomalies = detector.detect(abnormal_data)
-    assert detector._max_gradient * 3600 == -normal_data.diff().min()
-    assert sum(anomalies) == 0
-
-
-def test_gradient_detector_range_index_is_per_step():
-    data = pd.Series([0.0, 1.0, 2.0, 10.0, 11.0])
-
-    anomalies = GradientDetector(max_gradient=2.0).detect(data)
-
-    assert anomalies.tolist() == [False, False, False, True, False]
-
-
-def test_gradient_detector_numeric_index_is_per_index_unit():
-    # Steps of 1, 2, 4, 8 index units with a rate of 1 per unit, except the jump at 4.0
-    data = pd.Series([0.0, 1.0, 3.0, 20.0, 15.0], index=[0.0, 1.0, 3.0, 4.0, 9.0])
-
-    anomalies = GradientDetector(max_gradient=1.5).detect(data)
-
-    assert anomalies.tolist() == [False, False, False, True, False]
-
-
-def test_gradient_detector_timedelta_index_is_per_second():
-    index = pd.to_timedelta([0, 10, 20], unit="s")
-    data = pd.Series([0.0, 10.0, 100.0], index=index)
-
-    anomalies = GradientDetector(max_gradient=5.0).detect(data)
-
-    assert anomalies.tolist() == [False, False, True]
-
-
-def test_gradient_detector_fit_on_range_index():
-    normal = pd.Series([0.0, 1.0, 3.0, 4.0])
-
-    detector = GradientDetector().fit(normal)
-
-    assert detector._max_gradient == 2.0
-
-
-def test_gradient_detector_non_numeric_index_raises():
-    data = pd.Series([1.0, 2.0, 3.0], index=["a", "b", "c"])
-
-    with pytest.raises(ValueError, match="datetime, timedelta or numeric index"):
-        GradientDetector().detect(data)
-
-
-def test_constant_gradient_detector_range_index():
-    data = pd.Series([5.0, 0.0, 1.0, 2.0, 3.0, 4.0, 9.0, 7.0])
-
-    anomalies = ConstantGradientDetector(window_size=3).detect(data)
-
-    assert anomalies.tolist() == [False, True, True, True, True, True, False, False]
-
-
-def test_edge_cases():
-    detector = RangeDetector()
-
-    # Empty series
-    empty_series = pd.Series(dtype=float)
-    with pytest.raises(ValueError, match="Input data cannot be empty"):
-        detector.fit(empty_series)
-
-    # Empty DataFrame
-    empty_df = pd.DataFrame()
-    with pytest.raises(ValueError, match="Input data cannot be empty"):
-        detector.fit(empty_df)
-
-    # DataFrame with non-unique column names
-    tmp = pd.Series([1, 2, 3, np.nan, 5], name="A")
-    df_non_unique_cols = pd.concat([tmp, tmp * 2], axis=1)
-    with pytest.raises(ValueError, match="DataFrame columns names must be unique."):
-        detector.detect(df_non_unique_cols)
-
-    # Series with non-numeric data
-    # non_numeric_series = pd.Series(["a", "b", "c", "d"])
-    # with pytest.raises(WrongInputDataTypeError, match="Input series must be numeric."):
-    #    detector.detect(non_numeric_series)
-
-    # All nan
-    # all_nan_series = pd.Series([np.nan, np.nan, np.nan])
-    # with pytest.raises(ValueError, match="Input data cannot be all NaN"):
-    #    detector.detect(all_nan_series)
-
-
-def test_constant_gradient_on_non_uniform_dt():
-    ind = pd.DatetimeIndex(
-        [
-            "2020-01-01 01:00:30",
-            "2020-01-01 01:01:00",
-            "2020-01-01 01:02:00",
-            "2020-01-01 01:03:00",
-            "2020-01-01 01:04:30",
-        ]
-    )
-    x = pd.Series(index=ind, data=[30, 60, 120, 180, 270])
-    anoms = ConstantGradientDetector(window_size=2).detect(x)
-    assert anoms.sum() == 5
+    def test_monthly_data_gives_no_alarms(self, smooth):
+        monthly = smooth.set_axis(pd.date_range("2020-01-01", periods=48, freq="MS"))
+        assert not ConstantGradientDetector().detect(monthly).any()
+
+    # Indirect means the index is passed via the `index` fixture and not directly to the detector
+    # e.g. we only test with a subset of the indices in conftest.py
+    @pytest.mark.parametrize("index", GRADIENT_ACCEPTS, indirect=True)
+    def test_accepts_index(self, index, smooth):
+        data = smooth.copy()
+        data.iloc[20:25] = np.arange(5.0)  # five points on a straight line
+        result = ConstantGradientDetector().detect(data.set_axis(index))
+        pd.testing.assert_index_equal(result.index, index)
+        assert result.dtype == bool
+        # 20-23 on every accepted index. On datetime_jitter, point 24 is a
+        # jittered timestamp, so the line breaks there.
+        assert result.iloc[20:24].all()
+
+    @pytest.mark.parametrize(("index", "message"), GRADIENT_REFUSES, indirect=["index"])
+    def test_refuses_index(self, index, message, smooth):
+        with pytest.raises(ValueError, match=message):
+            ConstantGradientDetector().detect(smooth.set_axis(index))
+
+    # --- Invalid arguments ----------------------------------------------------
+
+    def test_window_size_below_2(self):
+        with pytest.raises(ValueError):
+            ConstantGradientDetector(window_size=1)
+
+
+class TestGradientDetector:
+    def test_constant_gradient(self, constant_gradient_data_series):
+        good_data, _, _ = constant_gradient_data_series
+
+        detector = GradientDetector(1.0)
+        anomalies = detector.detect(good_data)
+
+        assert len(anomalies) == len(good_data)
+        assert sum(anomalies) == 0
+
+    def test_sudden_jump(self):
+        # fmt: off
+        normal_data = np.array([-0.5, -0.6, 0.6, 0.6, 0.1, 0.6, 0.4, 0.8, 0.7, 1.5,
+                                1.6, 1.1, 0.3, 2.1, 0.7, 0.3, -1.7, -0.3, 0.0, -1.0])
+        abnormal_data = np.array([-0.5, -1.5, 1.5, 0.6, 0.1, 0.6, 0.4, 0.8, 0.7, 1.5,
+                                  1.6, 1.1, 0.3, 2.1, 0.7, 0.3, -1.7, -0.3, 0.0, -1.0])
+        # fmt: on
+
+        expected_anomalies = np.repeat(False, len(normal_data))
+        expected_anomalies[2] = True
+        time = pd.date_range(start="2020", periods=len(normal_data), freq="1h")
+
+        normal_data = pd.Series(normal_data, index=time)
+        abnormal_data = pd.Series(abnormal_data, index=time)
+
+        detector = GradientDetector()
+
+        anomalies = detector.detect(normal_data)
+        assert sum(anomalies) == 0
+
+        # Default is to accept any gradient
+        anomalies = detector.detect(abnormal_data)
+        assert sum(anomalies) == 0
+
+        # Max gradient 2.0/h
+        detector.fit(normal_data)
+        anomalies = detector.detect(abnormal_data)
+        assert sum(anomalies) == 1
+
+        # Fit and detect with direction positive
+        detector = GradientDetector(direction="positive")
+        detector.fit(normal_data)  # max 1.7
+        anomalies = detector.detect(abnormal_data)
+        assert detector._max_gradient * 3600 == normal_data.diff().max()
+        assert sum(anomalies) == 1
+        assert anomalies.iloc[2] is np.True_
+
+        # Fit and detect with direction negative
+        detector = GradientDetector(direction="negative")
+        detector.fit(normal_data)  # min -1.4
+        anomalies = detector.detect(abnormal_data)
+        assert detector._max_gradient * 3600 == -normal_data.diff().min()
+        assert sum(anomalies) == 0
+
+    def test_spike_is_flagged(self, smooth, smooth_with_spike):
+        detector = GradientDetector().fit(smooth)
+        assert detector.detect(smooth_with_spike).iloc[24]
+
+    def test_finds_spike_in_water_level(self, water_level):
+        detector = GradientDetector().fit(water_level["clean"])
+        flagged = detector.detect(water_level["water_level"])
+        assert flagged[water_level["anomaly"] == "spike"].all()
+
+    # --- Index: needs an increasing DatetimeIndex, steps may differ -----------
+
+    def test_uneven_steps(self, smooth):
+        # Missing samples: the gradient uses the time between points
+        data = smooth.drop(smooth.index[[5, 6, 20, 35]])
+        assert not GradientDetector().fit(data).detect(data).any()
+
+    @pytest.mark.parametrize("index", GRADIENT_ACCEPTS, indirect=True)
+    def test_accepts_index(self, index, smooth, smooth_with_spike):
+        result = (
+            GradientDetector()
+            .fit(smooth.set_axis(index))
+            .detect(smooth_with_spike.set_axis(index))
+        )
+        pd.testing.assert_index_equal(result.index, index)
+        assert result.iloc[24]
+
+    @pytest.mark.parametrize(("index", "message"), GRADIENT_REFUSES, indirect=["index"])
+    def test_refuses_index(self, index, message, smooth):
+        with pytest.raises(ValueError, match=message):
+            GradientDetector().detect(smooth.set_axis(index))
+        with pytest.raises(ValueError, match=message):
+            GradientDetector().fit(smooth.set_axis(index))
+
+    # --- Invalid arguments ----------------------------------------------------
+
+    def test_invalid_direction(self):
+        with pytest.raises(ValueError):
+            GradientDetector(direction="up")

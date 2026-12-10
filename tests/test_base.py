@@ -1,0 +1,150 @@
+"""Tests of src/tsod/base.py: the Detector base class, save and load.
+
+The tests use Recorder, a minimal detector that records what the base class
+passes to `_fit` and `_detect`. No detector overrides `fit`, `detect`,
+`validate` or `save`, so what is tested here holds for all of them.
+"""
+
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+import tsod
+from tsod.base import Detector
+from tsod.custom_exceptions import WrongInputDataTypeError
+
+
+class Recorder(Detector):
+    """Records what the base class passes on, flags values above 0."""
+
+    def _fit(self, data):
+        self.fitted_on = data
+
+    def _detect(self, data):
+        self.detected_on = data
+        return data > 0
+
+
+class NoFit(Detector):
+    """Uses the default `_fit`."""
+
+    def _detect(self, data):
+        return data > 0
+
+
+@pytest.fixture
+def data():
+    index = pd.date_range("2020-01-01", periods=4, freq="1h")
+    return pd.Series([-1.0, 2.0, -3.0, 4.0], index=index, name="value")
+
+
+# --- Abstract class ------------------------------------------------------------
+
+
+def test_detector_cannot_be_created():
+    with pytest.raises(TypeError):
+        Detector()  # type: ignore[abstract]
+
+
+def test_subclass_without_detect_cannot_be_created():
+    class WithoutDetect(Detector):
+        pass
+
+    with pytest.raises(TypeError):
+        WithoutDetect()  # type: ignore[abstract]
+
+
+# --- fit -------------------------------------------------------------------------
+
+
+def test_fit_passes_a_series(data):
+    detector = Recorder()
+    assert detector.fit(data) is detector
+    pd.testing.assert_series_equal(detector.fitted_on, data)
+
+
+def test_fit_on_one_column_frame_passes_its_column(data):
+    detector = Recorder().fit(data.to_frame())
+    pd.testing.assert_series_equal(detector.fitted_on, data)
+
+
+def test_default_fit_does_nothing(data):
+    detector = NoFit()
+    assert detector.fit(data) is detector
+    assert vars(detector) == {}
+
+
+@pytest.mark.parametrize(
+    "empty", [pd.Series([], dtype=float), pd.DataFrame()], ids=["series", "frame"]
+)
+def test_fit_empty(empty):
+    with pytest.raises(ValueError, match="Input data cannot be empty"):
+        Recorder().fit(empty)
+
+
+def test_fit_on_several_columns(data):
+    frame = pd.DataFrame({"a": data, "b": data})
+    with pytest.raises(ValueError, match="exactly one column"):
+        Recorder().fit(frame)
+
+
+# --- detect ----------------------------------------------------------------------
+
+
+def test_detect_on_series_passes_a_frame_and_returns_a_series(data):
+    detector = Recorder()
+    result = detector.detect(data)
+    pd.testing.assert_frame_equal(detector.detected_on, data.to_frame())
+    pd.testing.assert_series_equal(result, data > 0)
+
+
+def test_detect_on_frame_returns_a_frame(data):
+    frame = pd.DataFrame({"a": data, "b": -data})
+    detector = Recorder()
+    result = detector.detect(frame)
+    assert detector.detected_on is frame
+    pd.testing.assert_frame_equal(result, frame > 0)
+
+
+# --- validate --------------------------------------------------------------------
+
+
+def test_validate_turns_series_into_frame(data):
+    pd.testing.assert_frame_equal(Recorder().validate(data), data.to_frame())
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [[1.0, 2.0, 3.0], np.array([1.0, 2.0, 3.0]), {"value": [1.0, 2.0, 3.0]}],
+    ids=["list", "ndarray", "dict"],
+)
+@pytest.mark.parametrize("method", ["fit", "detect"])
+def test_wrong_input_type(wrong, method):
+    with pytest.raises(WrongInputDataTypeError):
+        getattr(Recorder(), method)(wrong)
+
+
+@pytest.mark.parametrize("method", ["fit", "detect"])
+def test_duplicate_column_names(method, data):
+    frame = pd.concat([data, data], axis=1)
+    with pytest.raises(ValueError, match="must be unique"):
+        getattr(Recorder(), method)(frame)
+
+
+# --- __str__, save and load ------------------------------------------------------
+
+
+def test_str_is_class_name():
+    assert str(Recorder()) == "Recorder"
+
+
+@pytest.mark.parametrize("path_type", [Path, str])
+def test_save_and_load(path_type, data, tmp_path):
+    detector = Recorder().fit(data)
+    path = path_type(tmp_path / "detector.joblib")
+    detector.save(path)
+    loaded = tsod.load(path)
+    assert type(loaded) is Recorder
+    pd.testing.assert_series_equal(loaded.fitted_on, data)
