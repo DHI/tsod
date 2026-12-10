@@ -252,3 +252,46 @@ def test_uneven_period_index_suggests_resampling_at_the_period():
     data = pd.Series(np.arange(4.0), index=index)
     with pytest.raises(UnevenSpacingError, match=r'data\.resample\("h"\)'):
         DiffDetector().detect(data)
+
+
+array = np.array([0.0, 0.1, 5.0, 0.2, 0.1, 0.3])
+
+
+@pytest.mark.parametrize(
+    "detector",
+    [
+        RangeDetector(max_value=1.0),
+        DiffDetector(max_diff=1.0),
+        RollingStandardDeviationDetector(window_size=3),
+        ConstantValueDetector(),
+        HampelDetector(window_size=2),
+        CombinedDetector([RangeDetector(max_value=1.0), DiffDetector(max_diff=1.0)]),
+    ],
+    ids=name,
+)
+def test_array_gives_the_same_result_as_a_series_with_a_range_index(detector):
+    result = detector.detect(array)
+    assert isinstance(result, np.ndarray)
+    assert result.dtype == bool
+    expected = detector.detect(pd.Series(array)).to_numpy()
+    np.testing.assert_array_equal(result, expected)
+
+
+def test_fit_accepts_an_array():
+    fitted_on_array = RangeDetector().fit(array[[0, 1, 3]])
+    fitted_on_series = RangeDetector().fit(pd.Series(array[[0, 1, 3]]))
+    np.testing.assert_array_equal(
+        fitted_on_array.detect(array), fitted_on_series.detect(array)
+    )
+    assert fitted_on_array.detect(array).any()
+
+
+@pytest.mark.parametrize("detector", ANY_SPACING, ids=name)
+def test_time_aware_detectors_refuse_an_array(detector):
+    with pytest.raises(ValueError, match="DatetimeIndex"):
+        detector.detect(array)
+
+
+def test_two_dimensional_array_raises():
+    with pytest.raises(ValueError, match="1-D"):
+        RangeDetector().detect(array.reshape(2, 3))

@@ -91,7 +91,8 @@ def test_base_detector_exceptions(range_data, range_data_series):
     data_series, _, _ = range_data_series
 
     detector = RangeDetector()
-    pytest.raises(WrongInputDataTypeError, detector.fit, data)
+    with pytest.raises(WrongInputDataTypeError):
+        detector.fit(list(data))  # ty: ignore[invalid-argument-type]
 
 
 def test_range_detector(range_data_series):

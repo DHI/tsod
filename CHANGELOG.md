@@ -4,6 +4,7 @@
 
 ### Added
 - User guide page "Custom detectors": how to write a detector, and how to migrate one written for tsod 0.3.
+- `fit()` and `detect()` accept a 1-D `np.ndarray`. Its values count as evenly spaced steps, and `detect()` returns a boolean array.
 - Data categories (`tsod.data`): `fit()` and `detect()` sort input into `SeriesData`, `IndexedData`, `SortedData` or `EvenlySpacedData`, and each detector declares the category it needs in the class attribute `requires`.
 
 ### Fixed

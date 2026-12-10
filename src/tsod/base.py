@@ -5,6 +5,7 @@ from typing_extensions import Self
 from pathlib import Path
 import joblib
 
+import numpy as np
 import pandas as pd
 
 from .custom_exceptions import (
@@ -67,14 +68,15 @@ class Detector(ABC):
     requires: ClassVar[type[SeriesData]] = IndexedData
     """The data category `_fit()` and `_detect()` need."""
 
-    def fit(self, data: Union[pd.Series, pd.DataFrame]) -> Self:
+    def fit(self, data: Union[pd.Series, pd.DataFrame, np.ndarray]) -> Self:
         """Set detector parameters based on data.
 
         Parameters
         ----------
-        data: pd.Series or pd.DataFrame
+        data: pd.Series, pd.DataFrame or 1-D np.ndarray
             Normal (non-anomalous) time series data for training.
-            If DataFrame, must contain exactly one column
+            If DataFrame, must contain exactly one column. An array counts as
+            evenly spaced steps, like a Series with a RangeIndex.
         Returns
         -------
         Self
@@ -99,27 +101,32 @@ class Detector(ABC):
     @overload
     def detect(self, data: pd.DataFrame) -> pd.DataFrame: ...
 
+    @overload
+    def detect(self, data: np.ndarray) -> np.ndarray: ...
+
     def detect(
-        self, data: Union[pd.Series, pd.DataFrame]
-    ) -> Union[pd.Series, pd.DataFrame]:
+        self, data: Union[pd.Series, pd.DataFrame, np.ndarray]
+    ) -> Union[pd.Series, pd.DataFrame, np.ndarray]:
         """Detect anomalies
 
         Parameters
         ----------
-        data: pd.Series or pd.DataFrame
-            Time series data with possible anomalies
+        data: pd.Series, pd.DataFrame or 1-D np.ndarray
+            Time series data with possible anomalies. An array counts as
+            evenly spaced steps, like a Series with a RangeIndex.
 
         Returns
         -------
-        pd.Series or pd.DataFrame
-            Time series with bools, True == anomaly.
+        pd.Series, pd.DataFrame or np.ndarray
+            Bools of the same type and shape as `data`, True == anomaly.
         """
-        series_as_input = isinstance(data, pd.Series)
         data_as_dataframe = self.validate(data)
 
         pred = self._detect(self._prepare(data_as_dataframe))
 
-        if series_as_input:
+        if isinstance(data, np.ndarray):
+            return pred.iloc[:, 0].to_numpy(dtype=bool)
+        if isinstance(data, pd.Series):
             return pred.iloc[:, 0]
 
         return pred
@@ -129,13 +136,15 @@ class Detector(ABC):
         """Detect anomalies"""
         pass
 
-    def validate(self, data: Union[pd.Series, pd.DataFrame]) -> pd.DataFrame:
+    def validate(
+        self, data: Union[pd.Series, pd.DataFrame, np.ndarray]
+    ) -> pd.DataFrame:
         """Check that input data is in correct format and possibly adjust.
 
         Parameters
         ----------
-        data : pd.Series or pd.DataFrame
-            Input data to validate.
+        data : pd.Series, pd.DataFrame or 1-D np.ndarray
+            Input data to validate. An array gets a RangeIndex.
 
         Returns
         -------
@@ -145,10 +154,19 @@ class Detector(ABC):
         Raises
         ------
         WrongInputDataTypeError
-            If data is not a pd.Series or pd.DataFrame.
+            If data is not a pd.Series, pd.DataFrame or np.ndarray.
+        ValueError
+            If data is an array with more than one dimension.
         """
         # Check type
-        if isinstance(data, pd.Series):
+        if isinstance(data, np.ndarray):
+            if data.ndim != 1:
+                raise ValueError(
+                    f"Input array must be 1-D, got {data.ndim} dimensions. "
+                    "Pass a pd.DataFrame for several columns."
+                )
+            df = pd.Series(data).to_frame()
+        elif isinstance(data, pd.Series):
             df = data.to_frame()
         elif isinstance(data, pd.DataFrame):
             df = data

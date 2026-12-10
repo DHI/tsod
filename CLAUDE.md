@@ -96,7 +96,7 @@ All anomaly detectors follow a scikit-learn-inspired API:
 1. **Base class**: `Detector` (abstract base class in `src/tsod/base.py`)
    - `fit(data)`: Train detector on "normal" data (optional for some detectors)
    - `detect(data)`: Returns pd.Series of booleans (True = anomaly)
-   - `validate(data)`: Ensures input is pd.Series or pd.DataFrame
+   - `validate(data)`: Ensures input is pd.Series, pd.DataFrame or a 1-D np.ndarray (which gets a RangeIndex, so it is `EvenlySpacedData`; `detect()` then returns a bool array)
    - `save(path)` / `load(path)`: Persistence using joblib
 
 2. **Concrete detectors** (in `src/tsod/detectors.py`):
@@ -149,6 +149,6 @@ The library distinguishes between:
 ## Important Conventions
 
 - **Index types**: every detector except `RangeDetector` needs a DatetimeIndex, TimedeltaIndex, PeriodIndex or numeric index. The `requires` attribute shows what else a detector needs: `RangeDetector` accepts any index, any order and duplicates; Gradient and ConstantGradient need sorted data (and still a DatetimeIndex for now); Diff, RollingStd, ConstantValue and Hampel count points and need evenly spaced data
-- **Return values**: `detect()` always returns pd.Series of booleans, never modifies input
+- **Return values**: `detect()` returns booleans of the input's type (Series, DataFrame or array), never modifies input
 - **Direction parameter**: Several detectors support `direction="both|positive|negative"` for asymmetric detection
 - **Window sizes**: Window-based detectors use integer window sizes (number of points, not time spans)

@@ -1,6 +1,7 @@
 class WrongInputDataTypeError(Exception):
     def __init__(
-        self, message="Input data must be a pandas.Series or pandas.DataFrame."
+        self,
+        message="Input data must be a pandas.Series, pandas.DataFrame or 1-D numpy array.",
     ):
         self.message = message
         super().__init__(self.message)
