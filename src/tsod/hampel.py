@@ -100,6 +100,8 @@ class HampelDetector(Detector):
         self._window_size = window_size
 
     def _detect(self, data: pd.DataFrame) -> pd.DataFrame:
+        if data.empty:
+            return data.astype(bool)
         # Apply column-wise detection
         return data.apply(
             lambda col: _detect(col.values, self._window_size, self._threshold), axis=0
