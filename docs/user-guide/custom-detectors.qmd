@@ -63,7 +63,7 @@ The class attribute `requires` declares what the detector needs. tsod checks the
 
 | `requires` | Guarantees | Raises otherwise | Use when the detector… |
 |---|---|---|---|
-| `SeriesData` | datetime, timedelta or numeric index, any order | `UnsupportedIndexError` | looks at each value on its own (like `RangeDetector`) |
+| `SeriesData` | datetime, timedelta, period or numeric index, any order | `UnsupportedIndexError` | looks at each value on its own (like `RangeDetector`) |
 | `SortedData` | as above, index strictly increasing: sorted, no duplicates, no NaN/NaT | `UnsortedIndexError`, `DuplicateIndexError` | compares neighbours using the time between them (like `GradientDetector`) |
 | `EvenlySpacedData` | as above, every index step exactly equal (float steps within 0.1 %) | `UnevenSpacingError` | counts points: `diff()`, `shift()`, integer `rolling()` windows (like `DiffDetector`) |
 
@@ -170,4 +170,4 @@ Assign `data.frame` to a new name such as `df`, rather than writing `data = data
 : The input does not match the category the detector declares. Sort, deduplicate or resample the data, or relax `requires` if the detector does not need the guarantee. See [Index requirements](getting-started.qmd#index-requirements).
 
 `UnsupportedIndexError`
-: The index is not a datetime, timedelta or numeric index. This applies to every detector, including custom ones without `requires`.
+: The index is not a datetime, timedelta, period or numeric index. This applies to every detector, including custom ones without `requires`.

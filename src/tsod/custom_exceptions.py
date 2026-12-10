@@ -35,7 +35,7 @@ class WrongInputSizeError(ValueError):
 
 
 class UnsupportedIndexError(TypeError):
-    """The index is not a DatetimeIndex, TimedeltaIndex or numeric index."""
+    """The index is not a DatetimeIndex, TimedeltaIndex, PeriodIndex or numeric index."""
 
 
 class UnsortedIndexError(ValueError):

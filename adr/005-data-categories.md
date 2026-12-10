@@ -17,7 +17,7 @@ This decision amends the consequences of [ADR-003](003-time-aware-detectors.md):
 Users still pass a `pd.Series` or `pd.DataFrame`. Internally, `fit()` and `detect()` sort the input into the most specific of three nested *data categories* (`tsod.data`):
 
 ```
-SeriesData                DatetimeIndex, TimedeltaIndex or numeric index, any order
+SeriesData                DatetimeIndex, TimedeltaIndex, PeriodIndex or numeric index, any order
 └── SortedData            index strictly increasing: sorted, no duplicates, no NaN/NaT
     └── EvenlySpacedData  every index step exactly equal
 ```

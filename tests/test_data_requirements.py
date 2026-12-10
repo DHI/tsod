@@ -201,3 +201,18 @@ def test_subclass_can_pass_data_to_super():
     detector = SubclassCallingSuper(max_diff=0.5)
     expected = DiffDetector(max_diff=0.5).detect(even_data) & (even_data > 0)
     pd.testing.assert_series_equal(detector.detect(even_data), expected)
+
+
+def test_range_detector_accepts_period_index():
+    data = pd.Series(
+        [0.0, 2.0, 0.5], index=pd.period_range("2020", periods=3, freq="h")
+    )
+    result = RangeDetector(max_value=1.0).detect(data)
+    pd.testing.assert_series_equal(result, data > 1.0, check_names=False)
+
+
+def test_uneven_period_index_suggests_resampling_at_the_period():
+    index = pd.period_range("2020", periods=5, freq="h").delete(2)
+    data = pd.Series(np.arange(4.0), index=index)
+    with pytest.raises(UnevenSpacingError, match=r'data\.resample\("h"\)'):
+        DiffDetector().detect(data)

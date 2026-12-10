@@ -7,7 +7,7 @@ its class attribute `requires`, and the base class checks the data against it.
 Categories form a hierarchy, so data of a more specific category is valid
 wherever a more general one is accepted::
 
-    SeriesData            datetime, timedelta or numeric index
+    SeriesData            datetime, timedelta, period or numeric index
     └── SortedData        index strictly increasing (no duplicates, no NaN)
         └── EvenlySpacedData  steps between index values are equal
 
@@ -29,17 +29,18 @@ Each step of a float index may differ from the median step by this fraction of
 the median step. The median, unlike the first step, is not thrown off by one
 jittered or missing sample. The tolerance absorbs float rounding (``np.arange(0, 10, 0.1)`` has steps
 that differ in the last digits) and still catches a missing sample, which
-doubles a step. Datetime, timedelta and integer indexes have to match
-exactly."""
+doubles a step. Datetime, timedelta, period and integer indexes have to
+match exactly. A period index steps in whole periods, so monthly periods are
+evenly spaced although calendar months differ in length."""
 
 
 def _is_time_index(index: pd.Index) -> bool:
-    return isinstance(index, (pd.DatetimeIndex, pd.TimedeltaIndex))
+    return isinstance(index, (pd.DatetimeIndex, pd.TimedeltaIndex, pd.PeriodIndex))
 
 
 @dataclass(frozen=True, eq=False)
 class SeriesData:
-    """Data with a datetime, timedelta or numeric index, in any order."""
+    """Data with a datetime, timedelta, period or numeric index, in any order."""
 
     frame: pd.DataFrame
 
@@ -62,7 +63,7 @@ class SeriesData:
         )
 
     def _has_supported_index(self) -> bool:
-        """Whether the index is datetime, timedelta or numeric."""
+        """Whether the index is datetime, timedelta, period or numeric."""
         index = self.frame.index
         if _is_time_index(index):
             return True
@@ -75,7 +76,7 @@ class SeriesData:
         index = self.frame.index
         if index.hasnans:
             return False
-        if isinstance(index, (pd.DatetimeIndex, pd.TimedeltaIndex)):
+        if isinstance(index, (pd.DatetimeIndex, pd.TimedeltaIndex, pd.PeriodIndex)):
             values = index.asi8
         else:
             values = index.to_numpy()
@@ -87,13 +88,13 @@ class SeriesData:
 
         Call only on sorted data, so every step is positive. Steps of a float
         index may differ from the median step by `FLOAT_TOLERANCE`. Datetime,
-        timedelta and integer steps are compared as integers, never converted
-        to float, so they stay exact above 2**53.
+        timedelta, period and integer steps are compared as integers, never
+        converted to float, so they stay exact above 2**53.
         """
         index = self.frame.index
         if len(index) < 2:
             return True
-        if isinstance(index, (pd.DatetimeIndex, pd.TimedeltaIndex)):
+        if isinstance(index, (pd.DatetimeIndex, pd.TimedeltaIndex, pd.PeriodIndex)):
             values = index.asi8
         else:
             values = index.to_numpy()
@@ -120,12 +121,12 @@ def categorize(frame: pd.DataFrame) -> SeriesData:
     Raises
     ------
     UnsupportedIndexError
-        If the index is not a datetime, timedelta or numeric index.
+        If the index is not a datetime, timedelta, period or numeric index.
     """
     data = SeriesData(frame)
     if not data._has_supported_index():
         raise UnsupportedIndexError(
-            "tsod requires a DatetimeIndex, TimedeltaIndex or numeric index. "
+            "tsod requires a DatetimeIndex, TimedeltaIndex, PeriodIndex or numeric index. "
             f"Got {type(frame.index).__name__} with dtype {frame.index.dtype} instead."
         )
     if not data._is_sorted():

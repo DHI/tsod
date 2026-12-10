@@ -40,6 +40,9 @@ def _resample_hint(index: pd.Index) -> str:
         step = pd.Timedelta(index.to_series().diff().median())
         freq = pd.tseries.frequencies.to_offset(step).freqstr
         return f'e.g. with data.resample("{freq}").mean()'
+    if isinstance(index, pd.PeriodIndex):
+        # Uneven only when periods are missing; resampling at the period fills them.
+        return f'e.g. with data.resample("{index.freqstr}").mean()'
     return "e.g. by interpolating onto an evenly spaced index"
 
 

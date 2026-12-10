@@ -20,8 +20,9 @@ def frame(index):
         pd.Index([0.0, 0.5, 1.0, 1.5]),
         pd.timedelta_range(0, periods=5, freq="1s"),
         pd.date_range("2020", periods=5, freq="10min", tz="Europe/Copenhagen"),
+        pd.period_range("2020-01", periods=4, freq="M"),
     ],
-    ids=["float", "timedelta", "timezone-aware"],
+    ids=["float", "timedelta", "timezone-aware", "monthly-periods"],
 )
 def test_evenly_spaced_index_of_any_supported_type(index):
     assert type(categorize(frame(index))) is EvenlySpacedData
@@ -45,8 +46,9 @@ def test_duplicate_pair_is_not_sorted():
         pd.Index([0.0, np.nan, 2.0]),
         pd.DatetimeIndex(["2020-01-01", "NaT", "2020-01-02"]),
         pd.DatetimeIndex(["NaT", "1960-01-01", "1960-01-02"]),
+        pd.PeriodIndex(["2020-01", "NaT", "2020-03"], freq="M"),
     ],
-    ids=["nan", "nat", "leading-nat-before-1970"],
+    ids=["nan", "nat", "leading-nat-before-1970", "period-nat"],
 )
 def test_missing_index_values_are_not_sorted(index):
     assert type(categorize(frame(index))) is SeriesData
@@ -139,3 +141,13 @@ def test_series_raises_for_several_columns():
     data = SeriesData(pd.DataFrame({"a": [1.0], "b": [2.0]}))
     with pytest.raises(ValueError, match="exactly one column"):
         data.series
+
+
+def test_missing_period_is_uneven():
+    index = pd.period_range("2020", periods=5, freq="h").delete(2)
+    assert type(categorize(frame(index))) is SortedData
+
+
+def test_unsorted_periods_are_not_sorted():
+    index = pd.period_range("2020", periods=3, freq="h")[::-1]
+    assert type(categorize(frame(index))) is SeriesData
