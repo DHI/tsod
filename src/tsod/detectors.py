@@ -11,8 +11,10 @@ from .data import EvenlySpacedData, SeriesData, SortedData
 def _gradient(data: pd.DataFrame, periods: int = 1) -> pd.DataFrame:
     """Rate of change per unit of the index.
 
-    Per second for a DatetimeIndex or TimedeltaIndex, per index unit for a
-    numeric index (per step for the default RangeIndex).
+    Per second for a DatetimeIndex or TimedeltaIndex, per base unit of the
+    frequency for a PeriodIndex (per month for monthly periods, per hour for
+    "2h"), per index unit for a numeric index (per step for the default
+    RangeIndex).
     """
     if not isinstance(data, pd.DataFrame):
         raise TypeError("Input data must be a pandas.DataFrame.")
@@ -20,11 +22,15 @@ def _gradient(data: pd.DataFrame, periods: int = 1) -> pd.DataFrame:
     index = data.index
     if isinstance(index, (pd.DatetimeIndex, pd.TimedeltaIndex)):
         dt = index.to_series().diff(periods).dt.total_seconds()
+    elif isinstance(index, pd.PeriodIndex):
+        # Ordinals count the frequency's base unit: hours for "2h" periods.
+        dt = pd.Series(index.asi8, index=index).diff(periods).astype(float)
     elif pd.api.types.is_numeric_dtype(index):
         dt = index.to_series().diff(periods).astype(float)
     else:
         raise ValueError(
-            "Gradient calculation requires a datetime, timedelta or numeric index. "
+            "Gradient calculation requires a datetime, timedelta, period or numeric "
+            "index. "
             f"Got {type(index).__name__} with dtype {index.dtype} instead."
         )
 
@@ -348,8 +354,9 @@ class ConstantGradientDetector(ConstantValueDetector):
 
     Typically caused by linear interpolation over a long interval.
 
-    The gradient is per second for a DatetimeIndex or TimedeltaIndex and per
-    index unit for a numeric index (per step for the default RangeIndex).
+    The gradient is per second for a DatetimeIndex or TimedeltaIndex, per base
+    unit of the frequency for a PeriodIndex (per hour for "2h"), and per index
+    unit for a numeric index (per step for the default RangeIndex).
 
     Parameters
     ----------
@@ -377,13 +384,15 @@ class ConstantGradientDetector(ConstantValueDetector):
 class GradientDetector(Detector):
     """Detect abrupt changes in time series data.
 
-    The rate of change is per second for a DatetimeIndex or TimedeltaIndex and
-    per index unit for a numeric index (per step for the default RangeIndex).
+    The rate of change is per second for a DatetimeIndex or TimedeltaIndex, per
+    base unit of the frequency for a PeriodIndex (per hour for "2h"), and per
+    index unit for a numeric index (per step for the default RangeIndex).
 
     Parameters
     ----------
     max_gradient : float, default=np.inf
-        Maximum rate of change, per second or per index unit (see above).
+        Maximum rate of change, per second, period unit or index unit (see
+        above).
     direction : {'both', 'positive', 'negative'}, default='both'
         Direction of change to detect. 'positive' detects only increases,
         'negative' detects only decreases, 'both' detects changes in either direction.
