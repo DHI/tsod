@@ -130,7 +130,7 @@ class RangeDetector(Detector):
     ):
         super().__init__()
 
-        if min_value > max_value:
+        if min_value is not None and max_value is not None and min_value > max_value:
             raise ValueError(
                 f"min_value must not be above max_value, got {min_value} > {max_value}"
             )
