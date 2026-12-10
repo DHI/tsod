@@ -265,6 +265,8 @@ array = np.array([0.0, 0.1, 5.0, 0.2, 0.1, 0.3])
         RollingStandardDeviationDetector(window_size=3),
         ConstantValueDetector(),
         HampelDetector(window_size=2),
+        GradientDetector(max_gradient=1.0),  # per step
+        ConstantGradientDetector(),
         CombinedDetector([RangeDetector(max_value=1.0), DiffDetector(max_diff=1.0)]),
     ],
     ids=name,
@@ -284,12 +286,6 @@ def test_fit_accepts_an_array():
         fitted_on_array.detect(array), fitted_on_series.detect(array)
     )
     assert fitted_on_array.detect(array).any()
-
-
-@pytest.mark.parametrize("detector", ANY_SPACING, ids=name)
-def test_time_aware_detectors_refuse_an_array(detector):
-    with pytest.raises(ValueError, match="DatetimeIndex"):
-        detector.detect(array)
 
 
 def test_two_dimensional_array_raises():

@@ -118,7 +118,7 @@ The library distinguishes between:
 1. **Range-based**: `RangeDetector` - detects values outside min/max thresholds or quantiles
 2. **Change-based**:
    - `DiffDetector` - sudden shifts (ignores time axis)
-   - `GradientDetector` - rate of change per second (requires DatetimeIndex)
+   - `GradientDetector` - rate of change per second (DatetimeIndex) or per index unit (numeric index)
 3. **Pattern-based**:
    - `ConstantValueDetector` - stuck sensors
    - `ConstantGradientDetector` - linear interpolation artifacts
@@ -129,7 +129,7 @@ The library distinguishes between:
 
 ### Key Implementation Details
 
-- **Time handling**: Some detectors (e.g., `GradientDetector`) require `pd.DatetimeIndex` and calculate rates per second
+- **Time handling**: `GradientDetector` and `ConstantGradientDetector` calculate rates per second for a DatetimeIndex/TimedeltaIndex and per index unit for a numeric index; other index types raise
 - **Performance**: `HampelDetector` uses `@jit(nopython=True)` from numba for speed. numba is a default dependency but is imported defensively in `hampel.py`: without numba, a stand-in `jit` makes `HampelDetector.detect()` raise `ImportError`, and the rest of tsod stays usable (covered by `test_tsod_usable_without_numba`)
 - **Validation**: Input validation happens in base class before `_fit()` or `_detect()`
 - **Data categories**: `src/tsod/data.py` defines `SeriesData` (any index) ⊃ `IndexedData` (datetime/timedelta/period/numeric index) ⊃ `SortedData` ⊃ `EvenlySpacedData`. `Detector.fit()`/`detect()` call `categorize()` and check the result against the class attribute `requires` (default `IndexedData`; `RangeDetector` and `CombinedDetector` set `SeriesData`): any other index raises `UnsupportedIndexError` when it is `IndexedData`; an index that is not strictly increasing raises when it is `SortedData`: `UnsortedIndexError` (unsorted, or NaN/NaT in the index) or `DuplicateIndexError` (repeated values); `RangeDetector` and `CombinedDetector` accept both; uneven data raises `UnevenSpacingError` (suggesting a resample) when it is `EvenlySpacedData`. `_fit`/`_detect` keep the hint `data: SeriesData`; narrowing it in a subclass would break the Liskov rule and fail `ty`. Detectors read the pandas object from `data.frame` (or `data.series` in `_fit`). Every `_fit`/`_detect` receives a category object, never plain pandas (accessing a pandas attribute on it raises an `AttributeError` pointing to `data.frame`). Evenly spaced means every index step is exactly equal; each step of a float index may differ from the median step by `FLOAT_TOLERANCE` (relative, 1e-3). Integer, time and period steps are compared as integers, never as floats, so they stay exact above 2**53
@@ -157,7 +157,7 @@ The library distinguishes between:
 
 ## Important Conventions
 
-- **Index types**: every detector except `RangeDetector` needs a DatetimeIndex, TimedeltaIndex, PeriodIndex or numeric index. The `requires` attribute shows what else a detector needs: `RangeDetector` accepts any index, any order and duplicates; Gradient and ConstantGradient need sorted data (and still a DatetimeIndex for now); Diff, RollingStd, ConstantValue and Hampel count points and need evenly spaced data
+- **Index types**: every detector except `RangeDetector` needs a DatetimeIndex, TimedeltaIndex, PeriodIndex or numeric index. The `requires` attribute shows what else a detector needs: `RangeDetector` accepts any index, any order and duplicates; Gradient and ConstantGradient need sorted data with a datetime, timedelta or numeric index (`_gradient` refuses a PeriodIndex); Diff, RollingStd, ConstantValue and Hampel count points and need evenly spaced data
 - **Return values**: `detect()` returns booleans of the input's type (Series, DataFrame or array), never modifies input
 - **Direction parameter**: Several detectors support `direction="both|positive|negative"` for asymmetric detection
 - **Window sizes**: Window-based detectors use integer window sizes (number of points, not time spans)

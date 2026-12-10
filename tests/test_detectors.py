@@ -3,9 +3,9 @@
 Each class has the same sections: what the detector finds, how it handles the
 indexes of the `index` fixture (conftest.py), and its invalid arguments.
 
-The index tests record today's behaviour, also where it may change (e.g. PR
-#97). A failing index test means the behaviour changed: check that it was
-meant to, then update the test.
+The index tests record today's behaviour, also where it may change. A failing
+index test means the behaviour changed: check that it was meant to, then update
+the test.
 """
 
 from pathlib import Path
@@ -35,27 +35,7 @@ from tsod.custom_exceptions import (
 # Indexes the gradient detectors refuse, with the error and text expected in
 # its message. Order, duplicates and NaN/NaT are checked before the index type.
 GRADIENT_REFUSES = [
-    pytest.param("range", ValueError, "requires a DatetimeIndex", id="range"),
-    pytest.param("int", ValueError, "requires a DatetimeIndex", id="int"),
-    pytest.param("int_duplicates", DuplicateIndexError, "unique", id="int_duplicates"),
-    pytest.param("float_even", ValueError, "requires a DatetimeIndex", id="float_even"),
-    pytest.param(
-        "float_uneven", ValueError, "requires a DatetimeIndex", id="float_uneven"
-    ),
-    pytest.param(
-        "float_large_offsets",
-        ValueError,
-        "requires a DatetimeIndex",
-        id="float_large_offsets",
-    ),
-    pytest.param(
-        "float_duplicates", DuplicateIndexError, "unique", id="float_duplicates"
-    ),
-    pytest.param(
-        "float_with_nan", UnsortedIndexError, "NaN or NaT", id="float_with_nan"
-    ),
-    pytest.param("timedelta", ValueError, "requires a DatetimeIndex", id="timedelta"),
-    pytest.param("period", ValueError, "requires a DatetimeIndex", id="period"),
+    pytest.param("period", ValueError, "datetime, timedelta or numeric", id="period"),
     pytest.param(
         "datetime_strings",
         UnsupportedIndexError,
@@ -64,13 +44,27 @@ GRADIENT_REFUSES = [
     ),
     pytest.param("unsorted", UnsortedIndexError, "sort_index", id="unsorted"),
     pytest.param("reversed", UnsortedIndexError, "sort_index", id="reversed"),
+    pytest.param("int_duplicates", DuplicateIndexError, "unique", id="int_duplicates"),
+    pytest.param(
+        "float_duplicates", DuplicateIndexError, "unique", id="float_duplicates"
+    ),
     pytest.param(
         "datetime_duplicates", DuplicateIndexError, "unique", id="datetime_duplicates"
     ),
+    pytest.param(
+        "float_with_nan", UnsortedIndexError, "NaN or NaT", id="float_with_nan"
+    ),
     pytest.param("nat", UnsortedIndexError, "NaN or NaT", id="nat"),
 ]
-# Indexes the gradient detectors accept today.
+# Indexes the gradient detectors accept today: datetime and timedelta (per
+# second) and numeric (per index unit).
 GRADIENT_ACCEPTS = [
+    "range",
+    "int",
+    "float_even",
+    "float_uneven",
+    "float_large_offsets",
+    "timedelta",
     "datetime_even",
     "datetime_one_missing",
     "datetime_uneven",
@@ -559,7 +553,7 @@ class TestConstantGradientDetector:
         flagged = detector.detect(water_level["water_level"])
         assert flagged[water_level["anomaly"] == "interpolated"].all()
 
-    # --- Index: needs an increasing DatetimeIndex, steps may differ -----------
+    # --- Index: datetime, timedelta or numeric, increasing; steps may vary -----
 
     def test_non_uniform_dt(self):
         ind = pd.DatetimeIndex(
@@ -674,12 +668,35 @@ class TestGradientDetector:
         flagged = detector.detect(water_level["water_level"])
         assert flagged[water_level["anomaly"] == "spike"].all()
 
-    # --- Index: needs an increasing DatetimeIndex, steps may differ -----------
+    # --- Index: datetime, timedelta or numeric, increasing; steps may vary -----
 
     def test_uneven_steps(self, smooth):
         # Missing samples: the gradient uses the time between points
         data = smooth.drop(smooth.index[[5, 6, 20, 35]])
         assert not GradientDetector().fit(data).detect(data).any()
+
+    def test_range_index_is_per_step(self):
+        data = pd.Series([0.0, 1.0, 2.0, 10.0, 11.0])
+        anomalies = GradientDetector(max_gradient=2.0).detect(data)
+        assert anomalies.tolist() == [False, False, False, True, False]
+
+    def test_numeric_index_is_per_index_unit(self):
+        # Steps of 1, 2, 1 and 5 index units with a rate of 1 per unit,
+        # except the jump at 4.0
+        data = pd.Series([0.0, 1.0, 3.0, 20.0, 15.0], index=[0.0, 1.0, 3.0, 4.0, 9.0])
+        anomalies = GradientDetector(max_gradient=1.5).detect(data)
+        assert anomalies.tolist() == [False, False, False, True, False]
+
+    def test_timedelta_index_is_per_second(self):
+        index = pd.to_timedelta([0, 10, 20], unit="s")
+        data = pd.Series([0.0, 10.0, 100.0], index=index)
+        anomalies = GradientDetector(max_gradient=5.0).detect(data)
+        assert anomalies.tolist() == [False, False, True]
+
+    def test_fit_on_range_index_is_per_step(self):
+        normal = pd.Series([0.0, 1.0, 3.0, 4.0])
+        detector = GradientDetector().fit(normal)
+        assert detector._max_gradient == 2.0
 
     @pytest.mark.parametrize("index", GRADIENT_ACCEPTS, indirect=True)
     def test_accepts_index(self, index, smooth, smooth_with_spike):
