@@ -141,8 +141,10 @@ class RangeDetector(Detector):
         if quantiles is None:
             self._quantiles = [0.0, 1.0]
         else:
-            if not all(0.0 <= q <= 1.0 for q in quantiles):
-                raise ValueError(f"quantiles must be between 0 and 1, got {quantiles}")
+            if len(quantiles) == 0 or not all(0.0 <= q <= 1.0 for q in quantiles):
+                raise ValueError(
+                    f"quantiles must be nonempty and between 0 and 1, got {quantiles}"
+                )
             self._quantiles = quantiles
 
     def _fit(self, data: pd.Series):
