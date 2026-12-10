@@ -130,6 +130,10 @@ class RangeDetector(Detector):
     ):
         super().__init__()
 
+        if min_value > max_value:
+            raise ValueError(
+                f"min_value must not be above max_value, got {min_value} > {max_value}"
+            )
         self._min: float = min_value
         self._max: float = max_value
         self._quantiles: list[float]
@@ -137,8 +141,8 @@ class RangeDetector(Detector):
         if quantiles is None:
             self._quantiles = [0.0, 1.0]
         else:
-            assert 0.0 <= quantiles[0] <= 1.0
-            assert 0.0 <= quantiles[1] <= 1.0
+            if not all(0.0 <= q <= 1.0 for q in quantiles):
+                raise ValueError(f"quantiles must be between 0 and 1, got {quantiles}")
             self._quantiles = quantiles
 
     def _fit(self, data: pd.Series):
@@ -225,7 +229,7 @@ class RollingStandardDeviationDetector(Detector):
     Parameters
     ----------
     window_size : int, default=10
-        Number of data points to evaluate over.
+        Number of data points to evaluate over, at least 2.
     max_std : float, default=np.inf
         Maximum standard deviation to accept as normal.
     center : bool, default=True
@@ -236,6 +240,8 @@ class RollingStandardDeviationDetector(Detector):
         self, window_size: int = 10, max_std: float = np.inf, center: bool = True
     ):
         super().__init__()
+        if window_size < 2:
+            raise ValueError(f"window_size must be at least 2, got {window_size}")
         self._window_size: int = window_size
         self._max_std: float = max_std
         self._center: bool = center
@@ -246,6 +252,8 @@ class RollingStandardDeviationDetector(Detector):
         return self
 
     def _detect(self, data: pd.DataFrame) -> pd.DataFrame:
+        if data.empty:
+            return data.astype(bool)
         anomalies = (
             data.rolling(self._window_size, center=self._center).std() > self._max_std
         )
@@ -296,6 +304,9 @@ class ConstantValueDetector(Detector):
 
     def _detect(self, data: pd.DataFrame) -> pd.DataFrame:
         """Detect constant values in single column or multiple columns."""
+
+        if data.empty:
+            return data.astype(bool)
 
         # Apply detection to each column independently
         return data.apply(self._detect_single_column, axis=0)
