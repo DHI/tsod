@@ -7,9 +7,10 @@ its class attribute `requires`, and the base class checks the data against it.
 Categories form a hierarchy, so data of a more specific category is valid
 wherever a more general one is accepted::
 
-    SeriesData            datetime, timedelta, period or numeric index
-    └── SortedData        index strictly increasing (no duplicates, no NaN)
-        └── EvenlySpacedData  steps between index values are equal
+    SeriesData                any index, in any order
+    └── IndexedData           datetime, timedelta, period or numeric index
+        └── SortedData        index strictly increasing (no duplicates, no NaN)
+            └── EvenlySpacedData  steps between index values are equal
 
 Construct these classes only through `categorize()`, which checks the
 properties each category promises.
@@ -19,8 +20,6 @@ from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
-
-from .custom_exceptions import UnsupportedIndexError
 
 FLOAT_TOLERANCE = 1e-3
 """Relative tolerance for the steps of a float index to count as equal.
@@ -40,7 +39,7 @@ def _is_time_index(index: pd.Index) -> bool:
 
 @dataclass(frozen=True, eq=False)
 class SeriesData:
-    """Data with a datetime, timedelta, period or numeric index, in any order."""
+    """Data with any index, in any order: only the values carry meaning."""
 
     frame: pd.DataFrame
 
@@ -105,7 +104,11 @@ class SeriesData:
         return bool(np.all(steps == steps[0]))
 
 
-class SortedData(SeriesData):
+class IndexedData(SeriesData):
+    """Data with a datetime, timedelta, period or numeric index, in any order."""
+
+
+class SortedData(IndexedData):
     """Data whose index is strictly increasing: no duplicates, no NaN or NaT."""
 
 
@@ -117,20 +120,12 @@ def categorize(frame: pd.DataFrame) -> SeriesData:
     """Return `frame` wrapped in the most specific category it satisfies.
 
     Each property is checked at most once, from general to specific.
-
-    Raises
-    ------
-    UnsupportedIndexError
-        If the index is not a datetime, timedelta, period or numeric index.
     """
     data = SeriesData(frame)
     if not data._has_supported_index():
-        raise UnsupportedIndexError(
-            "tsod requires a DatetimeIndex, TimedeltaIndex, PeriodIndex or numeric index. "
-            f"Got {type(frame.index).__name__} with dtype {frame.index.dtype} instead."
-        )
-    if not data._is_sorted():
         return data
+    if not data._is_sorted():
+        return IndexedData(frame)
     if not data._is_evenly_spaced():
         return SortedData(frame)
     return EvenlySpacedData(frame)

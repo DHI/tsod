@@ -14,15 +14,16 @@ This decision amends the consequences of [ADR-003](003-time-aware-detectors.md):
 
 ## Decision
 
-Users still pass a `pd.Series` or `pd.DataFrame`. Internally, `fit()` and `detect()` sort the input into the most specific of three nested *data categories* (`tsod.data`):
+Users still pass a `pd.Series` or `pd.DataFrame`. Internally, `fit()` and `detect()` sort the input into the most specific of four nested *data categories* (`tsod.data`):
 
 ```
-SeriesData                DatetimeIndex, TimedeltaIndex, PeriodIndex or numeric index, any order
-└── SortedData            index strictly increasing: sorted, no duplicates, no NaN/NaT
-    └── EvenlySpacedData  every index step exactly equal
+SeriesData                    any index, any order
+└── IndexedData               DatetimeIndex, TimedeltaIndex, PeriodIndex or numeric index, any order
+    └── SortedData            index strictly increasing: sorted, no duplicates, no NaN/NaT
+        └── EvenlySpacedData  every index step exactly equal
 ```
 
-Each detector declares the category it needs in the class attribute `requires` (default `SeriesData`). The base class checks the category against `requires` and raises `UnsupportedIndexError`, `UnsortedIndexError`, `DuplicateIndexError` or `UnevenSpacingError`. `UnevenSpacingError` suggests resampling at the data's median step.
+Each detector declares the category it needs in the class attribute `requires` (default `IndexedData`). Only `RangeDetector` and `CombinedDetector` declare `SeriesData`: Range never reads the index, and Combined leaves the check to its detectors. The default is `IndexedData` rather than `SeriesData`, so a custom detector accepts an index of strings or other objects only when its author says so. The base class checks the category against `requires` and raises `UnsupportedIndexError`, `UnsortedIndexError`, `DuplicateIndexError` or `UnevenSpacingError`. `UnevenSpacingError` suggests resampling at the data's median step.
 
 `_fit()` and `_detect()` always receive the category object, hinted as `data: SeriesData`, and read the pandas data from `data.frame` or `data.series`.
 

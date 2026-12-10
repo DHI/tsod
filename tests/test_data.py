@@ -4,6 +4,7 @@ import pytest
 
 from tsod.data import (
     EvenlySpacedData,
+    IndexedData,
     SeriesData,
     SortedData,
     categorize,
@@ -32,12 +33,12 @@ def test_duplicate_timestamps_are_not_sorted():
     index = pd.DatetimeIndex(
         ["2020-01-01 00:00", "2020-01-01 01:00", "2020-01-01 01:00", "2020-01-01 02:00"]
     )
-    assert type(categorize(frame(index))) is SeriesData
+    assert type(categorize(frame(index))) is IndexedData
 
 
 def test_duplicate_pair_is_not_sorted():
     index = pd.DatetimeIndex(["2020-01-01", "2020-01-01"])
-    assert type(categorize(frame(index))) is SeriesData
+    assert type(categorize(frame(index))) is IndexedData
 
 
 @pytest.mark.parametrize(
@@ -51,7 +52,7 @@ def test_duplicate_pair_is_not_sorted():
     ids=["nan", "nat", "leading-nat-before-1970", "period-nat"],
 )
 def test_missing_index_values_are_not_sorted(index):
-    assert type(categorize(frame(index))) is SeriesData
+    assert type(categorize(frame(index))) is IndexedData
 
 
 def test_integer_index_spanning_the_int64_range_is_sorted():
@@ -124,12 +125,13 @@ def test_integer_steps_above_2_to_the_53_are_exact():
 
 def test_constant_float_index_is_not_sorted():
     index = pd.Index([1.0, 1.0, 1.0])
-    assert type(categorize(frame(index))) is SeriesData
+    assert type(categorize(frame(index))) is IndexedData
 
 
 def test_categories_are_a_hierarchy():
     assert issubclass(EvenlySpacedData, SortedData)
-    assert issubclass(SortedData, SeriesData)
+    assert issubclass(SortedData, IndexedData)
+    assert issubclass(IndexedData, SeriesData)
 
 
 def test_series_returns_single_column():
@@ -150,4 +152,19 @@ def test_missing_period_is_uneven():
 
 def test_unsorted_periods_are_not_sorted():
     index = pd.period_range("2020", periods=3, freq="h")[::-1]
+    assert type(categorize(frame(index))) is IndexedData
+
+
+@pytest.mark.parametrize(
+    "index",
+    [
+        pd.Index(["2020-01-01", "2020-01-02"]),
+        pd.Index([True, False]),
+        pd.MultiIndex.from_tuples([("a", 1), ("a", 2)]),
+        pd.CategoricalIndex(["a", "b"]),
+        pd.interval_range(0, 2),
+    ],
+    ids=["strings", "bool", "multiindex", "categorical", "interval"],
+)
+def test_other_index_types_are_series_data(index):
     assert type(categorize(frame(index))) is SeriesData

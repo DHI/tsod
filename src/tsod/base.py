@@ -11,9 +11,10 @@ from .custom_exceptions import (
     DuplicateIndexError,
     UnevenSpacingError,
     UnsortedIndexError,
+    UnsupportedIndexError,
     WrongInputDataTypeError,
 )
-from .data import SeriesData, SortedData, categorize
+from .data import EvenlySpacedData, IndexedData, SeriesData, SortedData, categorize
 
 
 def load(path: Union[str, Path]):
@@ -50,16 +51,20 @@ class Detector(ABC):
     """Base class for detectors.
 
     Subclasses implement `_detect()` and optionally `_fit()`, and declare the
-    data they need in the class attribute `requires`: `SeriesData` (the
-    default), `SortedData` or `EvenlySpacedData` (see `tsod.data`). `fit()` and
-    `detect()` categorize the input, check it against `requires` and pass the
-    category object on: read the pandas data from `data.frame`, or
-    `data.series` for the single column given to `_fit()`. They raise `UnsortedIndexError` (unsorted index, or NaN/NaT in it) or
-    `DuplicateIndexError` when sorted data is required, and `UnevenSpacingError` for unevenly spaced data when evenly
-    spaced data is required.
+    data they need in the class attribute `requires`: `SeriesData` (any
+    index), `IndexedData` (the default), `SortedData` or `EvenlySpacedData`
+    (see `tsod.data`). `fit()` and `detect()` categorize the input, check it
+    against `requires` and pass the category object on: read the pandas data
+    from `data.frame`, or `data.series` for the single column given to
+    `_fit()`. They raise `UnsupportedIndexError` when indexed data is required
+    and the index is not a datetime, timedelta, period or numeric index,
+    `UnsortedIndexError` (unsorted index, or NaN/NaT in it) or
+    `DuplicateIndexError` when sorted data is required, and
+    `UnevenSpacingError` for unevenly spaced data when evenly spaced data is
+    required.
     """
 
-    requires: ClassVar[type[SeriesData]] = SeriesData
+    requires: ClassVar[type[SeriesData]] = IndexedData
     """The data category `_fit()` and `_detect()` need."""
 
     def fit(self, data: Union[pd.Series, pd.DataFrame]) -> Self:
@@ -161,6 +166,8 @@ class Detector(ABC):
         data = categorize(df)
         if isinstance(data, self.requires):
             return data
+        if not isinstance(data, IndexedData):
+            raise self._unsupported_index_error(df.index)
         if issubclass(self.requires, SortedData) and not isinstance(data, SortedData):
             raise self._unsorted_error(df.index)
         # Only remaining case: evenly spaced data required, sorted data given.
@@ -170,6 +177,21 @@ class Detector(ABC):
             f"fixed step first, {_resample_hint(df.index)}. Resampling leaves "
             "NaN where samples are missing."
         )
+
+    def _unsupported_index_error(self, index: pd.Index) -> UnsupportedIndexError:
+        """Explain that `index` is not a datetime, timedelta, period or numeric index."""
+        message = (
+            f"{type(self).__name__} requires a DatetimeIndex, TimedeltaIndex, "
+            f"PeriodIndex or numeric index. Got {type(index).__name__} with dtype "
+            f"{index.dtype} instead. Convert date strings first, e.g. with "
+            "data.set_axis(pd.to_datetime(data.index))."
+        )
+        if issubclass(self.requires, EvenlySpacedData):
+            message += (
+                " To treat the rows as evenly spaced steps, pass the values "
+                "only, e.g. data.to_numpy()."
+            )
+        return UnsupportedIndexError(message)
 
     def _unsorted_error(self, index: pd.Index) -> ValueError:
         """Explain why `index` is not strictly increasing."""

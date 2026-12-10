@@ -21,7 +21,7 @@ from tsod.custom_exceptions import (
     UnsortedIndexError,
     UnsupportedIndexError,
 )
-from tsod.data import EvenlySpacedData, SeriesData
+from tsod.data import EvenlySpacedData, IndexedData, SeriesData
 
 rng = np.random.default_rng(0)
 values = rng.normal(size=30)
@@ -114,11 +114,42 @@ def test_range_detector_accepts_unsorted_data():
     pd.testing.assert_series_equal(result, unsorted_data > 1.0)
 
 
-@pytest.mark.parametrize("detector", [RangeDetector(), DiffDetector()], ids=name)
-def test_non_numeric_index_raises(detector):
-    data = pd.Series(np.arange(3.0), index=["a", "b", "c"])
-    with pytest.raises(UnsupportedIndexError):
-        detector.detect(data)
+string_index_data = pd.Series([0.0, 2.0, 0.5], index=["a", "b", "c"], name="x")
+
+
+@pytest.mark.parametrize("detector", EVEN_SPACING + ANY_SPACING, ids=name)
+def test_string_index_raises(detector):
+    with pytest.raises(UnsupportedIndexError, match=name(detector)):
+        detector.detect(string_index_data)
+
+
+def test_unsupported_index_error_suggests_converting_date_strings():
+    with pytest.raises(UnsupportedIndexError, match=r"pd\.to_datetime"):
+        GradientDetector().detect(string_index_data)
+
+
+def test_unsupported_index_error_suggests_values_only_for_counting_detectors():
+    with pytest.raises(UnsupportedIndexError, match=r"data\.to_numpy\(\)"):
+        DiffDetector().detect(string_index_data)
+    with pytest.raises(UnsupportedIndexError) as error:
+        GradientDetector().detect(string_index_data)
+    assert "to_numpy" not in str(error.value)
+
+
+@pytest.mark.parametrize(
+    "detector",
+    [RangeDetector(max_value=1.0), CombinedDetector([RangeDetector(max_value=1.0)])],
+    ids=name,
+)
+def test_range_detector_accepts_any_index(detector):
+    result = detector.detect(string_index_data)
+    pd.testing.assert_series_equal(result, string_index_data > 1.0)
+
+
+def test_combined_detector_with_a_counting_detector_refuses_string_index():
+    combined = CombinedDetector([RangeDetector(), DiffDetector()])
+    with pytest.raises(UnsupportedIndexError, match="DiffDetector"):
+        combined.detect(string_index_data)
 
 
 def test_combined_detector_leaves_requirements_to_its_detectors():
@@ -156,11 +187,16 @@ class DefaultDetector(Detector):
         return data.frame > 0
 
 
-def test_detector_without_requires_receives_series_data_in_fit_and_detect():
+def test_detector_without_requires_receives_indexed_data_in_fit_and_detect():
     detector = DefaultDetector().fit(unsorted_data)
-    assert type(detector.fitted_with) is SeriesData
+    assert type(detector.fitted_with) is IndexedData
     result = detector.detect(unsorted_data)
     pd.testing.assert_series_equal(result, unsorted_data > 0)
+
+
+def test_detector_without_requires_refuses_string_index():
+    with pytest.raises(UnsupportedIndexError, match="DefaultDetector"):
+        DefaultDetector().detect(string_index_data)
 
 
 class EvenSpacingDetector(Detector):

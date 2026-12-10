@@ -48,6 +48,9 @@ class CombinedDetector(Detector, Sequence):
     >>> detected_anomalies = anomaly_detector.detect(abnormal_data)
     """
 
+    # Each detector checks the data against its own `requires`.
+    requires = SeriesData
+
     def __init__(self, detectors: list[Detector]):
         super().__init__()
 
@@ -113,6 +116,9 @@ class RangeDetector(Detector):
     >>> detector.fit(normal_data_with_some_outliers)
     >>> anomalies = detector.detect(abnormal_data)
     """
+
+    # Looks at each value on its own, so any index and any order will do.
+    requires = SeriesData
 
     def __init__(
         self,

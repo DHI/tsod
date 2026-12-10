@@ -44,7 +44,7 @@ data[~anom]  # get normal data
 
 Index requirements
 ------------------
-Every detector needs a [](`pandas.DatetimeIndex`), [](`pandas.TimedeltaIndex`), [](`pandas.PeriodIndex`) or numeric index (such as the default `RangeIndex`); other indexes raise `UnsupportedIndexError`.
+Every detector except `RangeDetector` needs a [](`pandas.DatetimeIndex`), [](`pandas.TimedeltaIndex`), [](`pandas.PeriodIndex`) or numeric index (such as the default `RangeIndex`); other indexes raise `UnsupportedIndexError`. Convert date strings first, e.g. with `data.set_axis(pd.to_datetime(data.index))`. `RangeDetector` looks at each value on its own and accepts any index.
 
 Detectors that compare neighbouring points also need a strictly increasing index. They raise `UnsortedIndexError` for an unsorted index or one holding NaN/NaT, and `DuplicateIndexError` when an index value occurs more than once. Combine repeated timestamps first, e.g. by averaging them:
 
