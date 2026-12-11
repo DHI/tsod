@@ -145,28 +145,7 @@ def test_save_and_load(name, path_type, normal_with_nans_and_spike, tmp_path):
 # fails. Then remove the mark.
 
 
-@pytest.mark.parametrize(
-    "name",
-    [
-        "Range",
-        "Diff",
-        "Gradient",
-        "ConstantGradient",
-        "Combined",
-        pytest.param(
-            "ConstantValue",
-            marks=pytest.mark.xfail(reason="returns float64", strict=True),
-        ),
-        pytest.param(
-            "RollingStd",
-            marks=pytest.mark.xfail(reason="raises IndexError", strict=True),
-        ),
-        pytest.param(
-            "Hampel",
-            marks=pytest.mark.xfail(reason="raises ValueError", strict=True),
-        ),
-    ],
-)
+@pytest.mark.parametrize("name", DETECTORS)
 def test_detect_empty_returns_empty_bool(name):
     empty = pd.Series([], dtype=float, index=pd.DatetimeIndex([]), name="value")
     result = DETECTORS[name]().detect(empty)

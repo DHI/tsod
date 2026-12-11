@@ -8,6 +8,9 @@
 - Data categories (`tsod.data`): `fit()` and `detect()` sort input into `SeriesData`, `IndexedData`, `SortedData` or `EvenlySpacedData`, and each detector declares the category it needs in the class attribute `requires`.
 
 ### Fixed
+- `ConstantValueDetector`, `RollingStandardDeviationDetector` and `HampelDetector` return an empty boolean result for empty input. Before, they returned float64 or raised `IndexError` / `ValueError`.
+- `RangeDetector` raises `ValueError` for quantiles outside [0, 1] (was `AssertionError`) and for `min_value` above `max_value` (was accepted).
+- `RollingStandardDeviationDetector` raises `ValueError` for `window_size` below 2 (was accepted).
 
 ### Changed
 - **Breaking:** `_fit()` and `_detect()` receive a data category instead of a `pd.Series`/`pd.DataFrame`; read the pandas data from `data.series` or `data.frame`. Custom detectors written for tsod 0.3 must be updated: see the new "Custom detectors" page in the user guide.

@@ -292,12 +292,10 @@ class TestRangeDetector:
 
     # --- Invalid arguments ----------------------------------------------------
 
-    @pytest.mark.xfail(reason="raises AssertionError", strict=True)
     def test_quantiles_outside_0_1(self):
         with pytest.raises(ValueError):
             RangeDetector(quantiles=[-0.1, 1.0])
 
-    @pytest.mark.xfail(reason="not checked", strict=True)
     def test_min_above_max(self):
         with pytest.raises(ValueError):
             RangeDetector(min_value=2.0, max_value=1.0)
@@ -441,10 +439,9 @@ class TestRollingStandardDeviationDetector:
 
     # --- Invalid arguments ----------------------------------------------------
 
-    @pytest.mark.xfail(reason="not checked", strict=True)
-    def test_window_size_zero(self):
+    def test_window_size_below_2(self):
         with pytest.raises(ValueError):
-            RollingStandardDeviationDetector(window_size=0)
+            RollingStandardDeviationDetector(window_size=1)
 
 
 class TestConstantValueDetector:
