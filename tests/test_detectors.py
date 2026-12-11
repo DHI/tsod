@@ -530,49 +530,31 @@ class TestGradientDetector:
         assert len(anomalies) == len(good_data)
         assert sum(anomalies) == 0
 
-    def test_sudden_jump(self):
+    def test_default_flags_nothing(self, smooth_with_spike):
+        # max_gradient defaults to inf
+        assert not GradientDetector().detect(smooth_with_spike).any()
+
+    @pytest.mark.parametrize(
+        ("direction", "max_per_hour", "flagged"),
+        [
+            ("both", 2.0, [2]),  # largest change: the drop of 2.0
+            ("positive", 1.8, [2]),  # largest rise: 1.8
+            ("negative", 2.0, []),  # largest drop: 2.0; the jump to 1.5 is a rise
+        ],
+    )
+    def test_fit_sets_threshold_per_direction(self, direction, max_per_hour, flagged):
+        time = pd.date_range("2020", periods=20, freq="1h")
         # fmt: off
-        normal_data = np.array([-0.5, -0.6, 0.6, 0.6, 0.1, 0.6, 0.4, 0.8, 0.7, 1.5,
-                                1.6, 1.1, 0.3, 2.1, 0.7, 0.3, -1.7, -0.3, 0.0, -1.0])
-        abnormal_data = np.array([-0.5, -1.5, 1.5, 0.6, 0.1, 0.6, 0.4, 0.8, 0.7, 1.5,
-                                  1.6, 1.1, 0.3, 2.1, 0.7, 0.3, -1.7, -0.3, 0.0, -1.0])
+        normal = pd.Series([-0.5, -0.6, 0.6, 0.6, 0.1, 0.6, 0.4, 0.8, 0.7, 1.5,
+                            1.6, 1.1, 0.3, 2.1, 0.7, 0.3, -1.7, -0.3, 0.0, -1.0], index=time)
         # fmt: on
+        abnormal = normal.copy()
+        abnormal.iloc[1:3] = [-1.5, 1.5]  # a rise of 3.0 into point 2
 
-        expected_anomalies = np.repeat(False, len(normal_data))
-        expected_anomalies[2] = True
-        time = pd.date_range(start="2020", periods=len(normal_data), freq="1h")
+        detector = GradientDetector(direction=direction).fit(normal)
 
-        normal_data = pd.Series(normal_data, index=time)
-        abnormal_data = pd.Series(abnormal_data, index=time)
-
-        detector = GradientDetector()
-
-        anomalies = detector.detect(normal_data)
-        assert sum(anomalies) == 0
-
-        # Default is to accept any gradient
-        anomalies = detector.detect(abnormal_data)
-        assert sum(anomalies) == 0
-
-        # Max gradient 2.0/h
-        detector.fit(normal_data)
-        anomalies = detector.detect(abnormal_data)
-        assert sum(anomalies) == 1
-
-        # Fit and detect with direction positive
-        detector = GradientDetector(direction="positive")
-        detector.fit(normal_data)  # max 1.7
-        anomalies = detector.detect(abnormal_data)
-        assert detector._max_gradient * 3600 == normal_data.diff().max()
-        assert sum(anomalies) == 1
-        assert anomalies.iloc[2] is np.True_
-
-        # Fit and detect with direction negative
-        detector = GradientDetector(direction="negative")
-        detector.fit(normal_data)  # min -1.4
-        anomalies = detector.detect(abnormal_data)
-        assert detector._max_gradient * 3600 == -normal_data.diff().min()
-        assert sum(anomalies) == 0
+        assert detector._max_gradient * 3600 == pytest.approx(max_per_hour)
+        assert np.flatnonzero(detector.detect(abnormal)).tolist() == flagged
 
     def test_spike_is_flagged(self, smooth, smooth_with_spike):
         detector = GradientDetector().fit(smooth)
