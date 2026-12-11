@@ -24,6 +24,7 @@ Each ADR follows this structure:
 - [ADR-003](003-time-aware-detectors.md) - Time-aware vs time-agnostic detectors
 - [ADR-004](004-support-both-pandas-series-and-dataframe.md) - Support both pandas Series and DataFrame
 - [ADR-005](005-data-categories.md) - Data categories checked against a `requires` attribute
+- [ADR-006](006-accept-1d-numpy-arrays.md) - Accept 1-D numpy arrays
 
 ## Contributing
 

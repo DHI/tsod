@@ -14,7 +14,7 @@ This decision amends the consequences of [ADR-003](003-time-aware-detectors.md):
 
 ## Decision
 
-Users pass a `pd.Series`, a `pd.DataFrame` or a 1-D `np.ndarray`. An array gets a `RangeIndex`, so its values count as evenly spaced steps, and `detect()` returns a boolean array. Internally, `fit()` and `detect()` sort the input into the most specific of four nested *data categories* (`tsod.data`):
+Users pass a `pd.Series`, a `pd.DataFrame` or a 1-D `np.ndarray`. An array gets a `RangeIndex`, so its values count as evenly spaced steps, and `detect()` returns a boolean array (see [ADR-006](006-accept-1d-numpy-arrays.md)). Internally, `fit()` and `detect()` sort the input into the most specific of four nested *data categories* (`tsod.data`):
 
 ```
 SeriesData                    any index, any order
