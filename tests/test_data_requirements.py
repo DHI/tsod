@@ -33,10 +33,13 @@ unsorted_data = even_data.iloc[::-1]
 EVEN_SPACING = [
     DiffDetector(),
     RollingStandardDeviationDetector(window_size=3),
-    ConstantValueDetector(),
     HampelDetector(window_size=2),
 ]
-ANY_SPACING = [GradientDetector(), ConstantGradientDetector()]
+ANY_SPACING = [
+    GradientDetector(),
+    ConstantGradientDetector(),
+    ConstantValueDetector(),
+]
 
 
 def name(detector):

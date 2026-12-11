@@ -27,14 +27,13 @@ from tsod import (
 from tsod.base import Detector
 from tsod.custom_exceptions import (
     DuplicateIndexError,
-    UnevenSpacingError,
     UnsortedIndexError,
     UnsupportedIndexError,
 )
 
-# Indexes the gradient detectors refuse, with the error and text expected in
+# Indexes the detectors that require sorted data refuse, with the error and text expected in
 # its message. Order, duplicates and NaN/NaT are checked before the index type.
-GRADIENT_REFUSES = [
+SORTED_REFUSES = [
     pytest.param(
         "datetime_strings",
         UnsupportedIndexError,
@@ -55,9 +54,9 @@ GRADIENT_REFUSES = [
     ),
     pytest.param("nat", UnsortedIndexError, "NaN or NaT", id="nat"),
 ]
-# Indexes the gradient detectors accept today: datetime and timedelta (per
+# Indexes the detectors that require sorted data accept: datetime and timedelta (per
 # second), period (per base unit of the frequency) and numeric (per index unit).
-GRADIENT_ACCEPTS = [
+SORTED_ACCEPTS = [
     "range",
     "int",
     "float_even",
@@ -168,11 +167,8 @@ class TestCombinedDetector:
         combined = CombinedDetector(
             [RangeDetector(max_value=2.0), ConstantValueDetector()]
         )
-        # From 2000-01-05 03:59 the logger clock runs a minute early, so one
-        # step is 59 minutes and ConstantValueDetector refuses the data.
-        with pytest.raises(UnevenSpacingError, match="ConstantValueDetector"):
-            combined.detect(series)
-        series.index = pd.DatetimeIndex(series.index).round("h")
+        # From 2000-01-05 03:59 the logger clock runs a minute early (one
+        # 59-minute step). Both detectors accept uneven steps.
         result = combined.detect(series)
         assert result.dtype == bool
         pd.testing.assert_index_equal(result.index, series.index)
@@ -501,20 +497,23 @@ class TestConstantValueDetector:
         flagged = detector.detect(water_level["water_level"])
         assert flagged[water_level["anomaly"] == "constant"].all()
 
-    # --- Index: evenly spaced only, the detector counts points ----------------
+    # --- Index: sorted; steps may vary, the detector compares neighbours -----
 
-    def test_accepts_evenly_spaced_index(self, evenly_spaced_index, smooth):
+    @pytest.mark.parametrize("index", SORTED_ACCEPTS, indirect=True)
+    def test_accepts_index(self, index, smooth):
         data = smooth.copy()
         data.iloc[20:25] = 1.0  # five constant values
         expected = ConstantValueDetector().detect(data)
         assert expected.iloc[20:25].all()
 
-        result = ConstantValueDetector().detect(data.set_axis(evenly_spaced_index))
-        pd.testing.assert_index_equal(result.index, evenly_spaced_index)
+        result = ConstantValueDetector().detect(data.set_axis(index))
+        pd.testing.assert_index_equal(result.index, index)
         assert result.tolist() == expected.tolist()
 
-    def test_refuses_other_index(self, refused_index, smooth):
-        index, error, message = refused_index
+    @pytest.mark.parametrize(
+        ("index", "error", "message"), SORTED_REFUSES, indirect=["index"]
+    )
+    def test_refuses_index(self, index, error, message, smooth):
         with pytest.raises(error, match=message):
             ConstantValueDetector().detect(smooth.set_axis(index))
 
@@ -577,7 +576,7 @@ class TestConstantGradientDetector:
 
     # Indirect means the index is passed via the `index` fixture and not directly to the detector
     # e.g. we only test with a subset of the indices in conftest.py
-    @pytest.mark.parametrize("index", GRADIENT_ACCEPTS, indirect=True)
+    @pytest.mark.parametrize("index", SORTED_ACCEPTS, indirect=True)
     def test_accepts_index(self, index, smooth):
         data = smooth.copy()
         data.iloc[20:25] = np.arange(5.0)  # five points on a straight line
@@ -589,7 +588,7 @@ class TestConstantGradientDetector:
         assert result.iloc[20:24].all()
 
     @pytest.mark.parametrize(
-        ("index", "error", "message"), GRADIENT_REFUSES, indirect=["index"]
+        ("index", "error", "message"), SORTED_REFUSES, indirect=["index"]
     )
     def test_refuses_index(self, index, error, message, smooth):
         with pytest.raises(error, match=message):
@@ -709,7 +708,7 @@ class TestGradientDetector:
         detector = GradientDetector().fit(normal)
         assert detector._max_gradient == 2.0
 
-    @pytest.mark.parametrize("index", GRADIENT_ACCEPTS, indirect=True)
+    @pytest.mark.parametrize("index", SORTED_ACCEPTS, indirect=True)
     def test_accepts_index(self, index, smooth, smooth_with_spike):
         result = (
             GradientDetector()
@@ -720,7 +719,7 @@ class TestGradientDetector:
         assert result.iloc[24]
 
     @pytest.mark.parametrize(
-        ("index", "error", "message"), GRADIENT_REFUSES, indirect=["index"]
+        ("index", "error", "message"), SORTED_REFUSES, indirect=["index"]
     )
     def test_refuses_index(self, index, error, message, smooth):
         with pytest.raises(error, match=message):

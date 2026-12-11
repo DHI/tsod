@@ -302,7 +302,8 @@ class ConstantValueDetector(Detector):
         Maximum variation (max - min) within window to consider constant.
     """
 
-    requires = EvenlySpacedData
+    # Compares neighbouring values only, so the steps between them may vary.
+    requires = SortedData
 
     def __init__(self, window_size: int = 3, threshold: float = 1e-7):
         super().__init__()
