@@ -133,6 +133,12 @@ def period_index():
 
 
 @pytest.fixture
+def period_index_2h():
+    """Periods of two hours: one step is two of the frequency's base unit."""
+    return pd.period_range("2020-01-01", periods=48, freq="2h")
+
+
+@pytest.fixture
 def datetime_index_one_missing():
     """Hourly, with the timestamp at position 20 missing."""
     return pd.date_range("2020-01-01", periods=49, freq="h").delete(20)

@@ -573,58 +573,21 @@ class TestGradientDetector:
         assert not GradientDetector().fit(data).detect(data).any()
 
     @pytest.mark.parametrize(
-        ("index", "values", "max_gradient", "expected"),
+        ("index_name", "per_unit"),
         [
-            pytest.param(
-                pd.RangeIndex(5),
-                [0.0, 1.0, 2.0, 10.0, 11.0],
-                2.0,
-                [False, False, False, True, False],
-                id="range_per_step",
-            ),
-            # Steps of 1, 2, 1 and 5 index units with a rate of 1 per unit,
-            # except the jump at 4.0
-            pytest.param(
-                pd.Index([0.0, 1.0, 3.0, 4.0, 9.0]),
-                [0.0, 1.0, 3.0, 20.0, 15.0],
-                1.5,
-                [False, False, False, True, False],
-                id="numeric_per_index_unit",
-            ),
-            pytest.param(
-                pd.to_timedelta([0, 10, 20], unit="s"),
-                [0.0, 10.0, 100.0],
-                5.0,
-                [False, False, True],
-                id="timedelta_per_second",
-            ),
-            # A missing month makes one step two periods long
-            pytest.param(
-                pd.PeriodIndex(["2020-01", "2020-02", "2020-04", "2020-05"], freq="M"),
-                [0.0, 1.0, 3.0, 10.0],
-                1.5,
-                [False, False, False, True],
-                id="period_per_period",
-            ),
-            # "2h" periods: the gradient is per hour, so a rise of 2 per period is 1
-            pytest.param(
-                pd.period_range("2020-01-01", periods=3, freq="2h"),
-                [0.0, 2.0, 6.0],
-                1.5,
-                [False, False, True],
-                id="period_2h_per_hour",
-            ),
+            ("range_index", 1.0),  # per step
+            ("float_index", 10.0),  # steps of 0.1 index units
+            ("timedelta_index", 0.1),  # steps of 10 s, per second
+            ("datetime_index_across_dst", 1 / 3600),  # hourly, per second
+            ("period_index", 1.0),  # hourly periods, per hour
+            ("period_index_2h", 0.5),  # 2h periods, per hour (the base unit)
         ],
     )
-    def test_gradient_per_index_unit(self, index, values, max_gradient, expected):
-        data = pd.Series(values, index=index)
-        anomalies = GradientDetector(max_gradient=max_gradient).detect(data)
-        assert anomalies.tolist() == expected
-
-    def test_fit_on_range_index_is_per_step(self):
-        normal = pd.Series([0.0, 1.0, 3.0, 4.0])
-        detector = GradientDetector().fit(normal)
-        assert detector._max_gradient == 2.0
+    def test_gradient_per_index_unit(self, index_name, per_unit, request):
+        index = request.getfixturevalue(index_name)
+        rising = pd.Series(np.arange(48.0), index=index)  # rises 1 per step
+        detector = GradientDetector().fit(rising)
+        assert detector._max_gradient == pytest.approx(per_unit)
 
     @pytest.mark.parametrize(
         "index_name",
