@@ -65,12 +65,12 @@ The class attribute `requires` declares what the detector needs. tsod checks the
 |---|---|---|---|
 | `SeriesData` | nothing: any index, any order | | looks at each value on its own and never reads the index (like `RangeDetector`) |
 | `IndexedData` (default) | datetime, timedelta, period or numeric index, any order | `UnsupportedIndexError` | reads the index values but not their order |
-| `SortedData` | as above, index strictly increasing: sorted, no duplicates, no NaN/NaT | `UnsortedIndexError`, `DuplicateIndexError` | compares neighbours using the time between them (like `GradientDetector`) |
+| `SortedData` | as above, index strictly increasing: sorted, no duplicates, no NaN/NaT | `UnsortedIndexError`, `DuplicateIndexError` | compares neighbours, possibly using the time between them (like `GradientDetector` and `ConstantValueDetector`) |
 | `EvenlySpacedData` | as above, every index step exactly equal (float steps within 0.1 %) | `UnevenSpacingError` | counts points: `diff()`, `shift()`, integer `rolling()` windows (like `DiffDetector`) |
 
 The categories are nested, so evenly spaced data is also sorted data, sorted data is also `IndexedData`, and all data is `SeriesData`. Pick the most general category that keeps your detector correct: an `EvenlySpacedData` detector forces users with gappy logger data to resample first.
 
-Without `requires`, a detector accepts `IndexedData`. Set `requires = SeriesData` only if the detector never reads the index. A subclass inherits its parent's `requires` and can set its own, e.g. `ConstantGradientDetector` sets `SortedData` while its parent `ConstantValueDetector` sets `EvenlySpacedData`.
+Without `requires`, a detector accepts `IndexedData`. Set `requires = SeriesData` only if the detector never reads the index. A subclass inherits its parent's `requires` and can set its own, e.g. `ConstantGradientDetector` inherits `SortedData` from its parent `ConstantValueDetector`.
 
 Keep the hint `data: SeriesData` in `_fit()` and `_detect()` even when `requires` is narrower. A narrower hint such as `data: EvenlySpacedData` makes type checkers report an incompatible override, and it adds nothing: all categories have the same attributes.
 

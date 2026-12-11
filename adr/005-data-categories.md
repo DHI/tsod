@@ -6,7 +6,7 @@
 
 ## Context
 
-Detectors silently assumed things about the index of their input. `DiffDetector`, `RollingStandardDeviationDetector`, `ConstantValueDetector` and `HampelDetector` count data points (`diff()`, integer `rolling()` windows, the Hampel loop) and never look at the index. On data with gaps or jitter they still run, but "one step" or "a window of 10 points" no longer means a fixed time span, so the results look valid while being wrong. Raw logger data usually has such gaps. Other assumptions (a numeric or time index, increasing order) were checked in some detectors (e.g. inside `_gradient`) and not in others.
+Detectors silently assumed things about the index of their input. `DiffDetector`, `RollingStandardDeviationDetector` and `HampelDetector` count data points (`diff()`, integer `rolling()` windows, the Hampel loop) and never look at the index. On data with gaps or jitter they still run, but "one step" or "a window of 10 points" no longer means a fixed time span, so the results look valid while being wrong. Raw logger data usually has such gaps. Other assumptions (a numeric or time index, increasing order) were checked in some detectors (e.g. inside `_gradient`) and not in others.
 
 We wanted each detector to state what data it needs, and the library to check that once, in one place, before the detector runs.
 
@@ -57,6 +57,8 @@ Even spacing is strict: datetime, timedelta and integer steps must match exactly
 - Breaking for users: unsorted data and duplicate timestamps raise in every detector except `RangeDetector`, and point-counting detectors raise on uneven data, so raw logger data must be resampled first, which leaves NaN where samples are missing.
 - Calendar frequencies (monthly, yearly) are even on the calendar but not in seconds, so they raise.
 - A detector declares one requirement for both `_fit()` and `_detect()`.
+
+`ConstantValueDetector` requires `SortedData`, not `EvenlySpacedData` (agreed in the PR #102 review): its window is a number of neighbouring values that must be equal, and a stuck sensor repeats its value whatever the time between samples. Requiring even spacing would make users resample first, and the NaN that resampling leaves would break up constant runs.
 
 **Open questions** (PR #102 review):
 
