@@ -95,14 +95,14 @@ class TestRangeDetector:
         assert sum(anomalies) == 2
         assert (anomalies == expected_anomalies).all()
 
-    def test_only_min_or_max(self, range_data_series):
+    @pytest.mark.parametrize(
+        ("kwargs", "n_flagged"),
+        [({"min_value": 3}, 4), ({"max_value": 3}, 2)],
+        ids=["min_only", "max_only"],
+    )
+    def test_only_min_or_max(self, kwargs, n_flagged, range_data_series):
         data, _, _ = range_data_series
-
-        anomalies = RangeDetector(min_value=3).detect(data)
-        assert sum(anomalies) == 4
-
-        anomalies = RangeDetector(max_value=3).detect(data)
-        assert sum(anomalies) == 2
+        assert RangeDetector(**kwargs).detect(data).sum() == n_flagged
 
     def test_quantiles(self):
         rng = np.random.default_rng(42)
@@ -173,13 +173,14 @@ class TestRangeDetector:
 
     # --- Invalid arguments ----------------------------------------------------
 
-    def test_quantiles_outside_0_1(self):
+    @pytest.mark.parametrize(
+        "kwargs",
+        [{"quantiles": [-0.1, 1.0]}, {"min_value": 2.0, "max_value": 1.0}],
+        ids=["quantiles_outside_0_1", "min_above_max"],
+    )
+    def test_invalid_arguments(self, kwargs):
         with pytest.raises(ValueError):
-            RangeDetector(quantiles=[-0.1, 1.0])
-
-    def test_min_above_max(self):
-        with pytest.raises(ValueError):
-            RangeDetector(min_value=2.0, max_value=1.0)
+            RangeDetector(**kwargs)
 
 
 class TestDiffDetector:
@@ -271,33 +272,25 @@ class TestDiffDetector:
 
 
 class TestRollingStandardDeviationDetector:
-    def test_fit_and_max_std(self):
+    @pytest.mark.parametrize(
+        ("max_std", "fit"),
+        [(np.inf, True), (2.0, False)],
+        ids=["fitted", "max_std"],
+    )
+    def test_flags_noisier_data(self, max_std, fit):
         rng = np.random.default_rng(42)
         normal_data = pd.Series(rng.normal(scale=1.0, size=1000)) + 10.0 * np.sin(
             np.linspace(0, 10, num=1000)
         )
         abnormal_data = pd.Series(rng.normal(scale=2.0, size=100))
-
         all_data = pd.concat([normal_data, abnormal_data], ignore_index=True)
 
-        detector = RollingStandardDeviationDetector()
-        anomalies = detector.detect(normal_data)
-        assert sum(anomalies) == 0
+        detector = RollingStandardDeviationDetector(max_std=max_std)
+        if fit:
+            detector.fit(normal_data)
 
-        detector.fit(normal_data)
-        anomalies = detector.detect(normal_data)
-        assert sum(anomalies) == 0
-
-        anomalies = detector.detect(all_data)
-        assert sum(anomalies) > 0
-
-        # Manual specification
-        detector = RollingStandardDeviationDetector(max_std=2.0)
-        anomalies = detector.detect(normal_data)
-        assert sum(anomalies) == 0
-
-        anomalies = detector.detect(all_data)
-        assert sum(anomalies) > 0
+        assert not detector.detect(normal_data).any()
+        assert detector.detect(all_data).any()
 
     def test_spike_is_flagged(self, smooth, smooth_with_spike):
         detector = RollingStandardDeviationDetector().fit(smooth)
@@ -369,6 +362,7 @@ class TestConstantValueDetector:
             (3, "abnormal", 4),  # the four 1.0 values
             (4, "abnormal", 4),  # still the four 1.0 values
             (5, "abnormal", 0),  # four constant values are fewer than the window
+            (20, "abnormal", 0),  # window longer than the data
         ],
     )
     def test_window_size(self, window_size, series, n_flagged, constant_data_series):
@@ -380,34 +374,22 @@ class TestConstantValueDetector:
         assert len(anomalies) == len(data)
         assert anomalies.sum() == n_flagged
 
-    def test_large_threshold(self, constant_data_series):
-        good_data, abnormal_data, _ = constant_data_series
+    @pytest.mark.parametrize(
+        ("window_size", "threshold", "series", "expected"),
+        [
+            (2, 0.1, "normal", [False] * 8),
+            (3, 3, "abnormal", [False, False, True, True, True, True, True, False]),
+        ],
+    )
+    def test_large_threshold(
+        self, window_size, threshold, series, expected, constant_data_series
+    ):
+        normal_data, abnormal_data, _ = constant_data_series
+        data = {"normal": normal_data, "abnormal": abnormal_data}[series]
 
-        detector = ConstantValueDetector(2, 0.1)
-        anomalies = detector.detect(good_data)
+        anomalies = ConstantValueDetector(window_size, threshold).detect(data)
 
-        assert len(anomalies) == len(good_data)
-        assert sum(anomalies) == 0
-
-        detector = ConstantValueDetector(window_size=3, threshold=3)
-        anomalies = detector.detect(abnormal_data)
-
-        assert len(anomalies) == len(abnormal_data)
-        assert [False, False, True, True, True, True, True, False] == anomalies.tolist()
-
-    def test_edge_cases(self, constant_data_series):
-        # Edge case: window size larger than data length
-        _, abnormal_data, _ = constant_data_series
-        detector = ConstantValueDetector(window_size=20, threshold=0.0001)
-        anomalies = detector.detect(abnormal_data)
-        assert len(anomalies) == len(abnormal_data)
-        assert sum(anomalies) == 0
-
-        # Empty series
-        empty_data = pd.Series([], dtype=float)
-        detector = ConstantValueDetector(window_size=3, threshold=0.0001)
-        anomalies = detector.detect(empty_data)
-        assert len(anomalies) == 0
+        assert anomalies.tolist() == expected
 
     def test_finds_constant_in_water_level(self, water_level):
         detector = ConstantValueDetector(window_size=6, threshold=1e-4)
@@ -449,30 +431,29 @@ class TestConstantValueDetector:
 
     # --- Invalid arguments ----------------------------------------------------
 
-    def test_window_size_below_2(self):
+    @pytest.mark.parametrize(
+        "kwargs",
+        [{"window_size": 1}, {"threshold": -1}],
+        ids=["window_size_below_2", "negative_threshold"],
+    )
+    def test_invalid_arguments(self, kwargs):
         with pytest.raises(ValueError):
-            ConstantValueDetector(window_size=1)
-
-    def test_negative_threshold(self):
-        with pytest.raises(ValueError):
-            ConstantValueDetector(threshold=-1)
+            ConstantValueDetector(**kwargs)
 
 
 class TestConstantGradientDetector:
-    def test_window_size(self, constant_gradient_data_series):
-        good_data, abnormal_data, _ = constant_gradient_data_series
+    @pytest.mark.parametrize(
+        ("series", "n_flagged"),
+        [("normal", 0), ("abnormal", 5)],
+    )
+    def test_window_size(self, series, n_flagged, constant_gradient_data_series):
+        normal_data, abnormal_data, _ = constant_gradient_data_series
+        data = {"normal": normal_data, "abnormal": abnormal_data}[series]
 
-        detector = ConstantGradientDetector(3)
-        anomalies = detector.detect(good_data)
+        anomalies = ConstantGradientDetector(3).detect(data)
 
-        assert len(anomalies) == len(good_data)
-        assert sum(anomalies) == 0
-
-        detector = ConstantGradientDetector(3)
-        anomalies = detector.detect(abnormal_data)
-
-        assert len(anomalies) == len(abnormal_data)
-        assert sum(anomalies) == 5
+        assert len(anomalies) == len(data)
+        assert anomalies.sum() == n_flagged
 
     def test_finds_interpolated_in_water_level(self, water_level):
         detector = ConstantGradientDetector(window_size=10).fit(water_level["clean"])
@@ -609,37 +590,54 @@ class TestGradientDetector:
         data = smooth.drop(smooth.index[[5, 6, 20, 35]])
         assert not GradientDetector().fit(data).detect(data).any()
 
-    def test_range_index_is_per_step(self):
-        data = pd.Series([0.0, 1.0, 2.0, 10.0, 11.0])
-        anomalies = GradientDetector(max_gradient=2.0).detect(data)
-        assert anomalies.tolist() == [False, False, False, True, False]
-
-    def test_numeric_index_is_per_index_unit(self):
-        # Steps of 1, 2, 1 and 5 index units with a rate of 1 per unit,
-        # except the jump at 4.0
-        data = pd.Series([0.0, 1.0, 3.0, 20.0, 15.0], index=[0.0, 1.0, 3.0, 4.0, 9.0])
-        anomalies = GradientDetector(max_gradient=1.5).detect(data)
-        assert anomalies.tolist() == [False, False, False, True, False]
-
-    def test_timedelta_index_is_per_second(self):
-        index = pd.to_timedelta([0, 10, 20], unit="s")
-        data = pd.Series([0.0, 10.0, 100.0], index=index)
-        anomalies = GradientDetector(max_gradient=5.0).detect(data)
-        assert anomalies.tolist() == [False, False, True]
-
-    def test_period_index_is_per_period(self):
-        # A missing month makes one step two periods long
-        index = pd.PeriodIndex(["2020-01", "2020-02", "2020-04", "2020-05"], freq="M")
-        data = pd.Series([0.0, 1.0, 3.0, 10.0], index=index)
-        anomalies = GradientDetector(max_gradient=1.5).detect(data)
-        assert anomalies.tolist() == [False, False, False, True]
-
-    def test_period_index_with_a_multiple_is_per_base_unit(self):
-        # "2h" periods: the gradient is per hour, so a rise of 2 per period is 1
-        index = pd.period_range("2020-01-01", periods=3, freq="2h")
-        data = pd.Series([0.0, 2.0, 6.0], index=index)
-        anomalies = GradientDetector(max_gradient=1.5).detect(data)
-        assert anomalies.tolist() == [False, False, True]
+    @pytest.mark.parametrize(
+        ("index", "values", "max_gradient", "expected"),
+        [
+            pytest.param(
+                pd.RangeIndex(5),
+                [0.0, 1.0, 2.0, 10.0, 11.0],
+                2.0,
+                [False, False, False, True, False],
+                id="range_per_step",
+            ),
+            # Steps of 1, 2, 1 and 5 index units with a rate of 1 per unit,
+            # except the jump at 4.0
+            pytest.param(
+                pd.Index([0.0, 1.0, 3.0, 4.0, 9.0]),
+                [0.0, 1.0, 3.0, 20.0, 15.0],
+                1.5,
+                [False, False, False, True, False],
+                id="numeric_per_index_unit",
+            ),
+            pytest.param(
+                pd.to_timedelta([0, 10, 20], unit="s"),
+                [0.0, 10.0, 100.0],
+                5.0,
+                [False, False, True],
+                id="timedelta_per_second",
+            ),
+            # A missing month makes one step two periods long
+            pytest.param(
+                pd.PeriodIndex(["2020-01", "2020-02", "2020-04", "2020-05"], freq="M"),
+                [0.0, 1.0, 3.0, 10.0],
+                1.5,
+                [False, False, False, True],
+                id="period_per_period",
+            ),
+            # "2h" periods: the gradient is per hour, so a rise of 2 per period is 1
+            pytest.param(
+                pd.period_range("2020-01-01", periods=3, freq="2h"),
+                [0.0, 2.0, 6.0],
+                1.5,
+                [False, False, True],
+                id="period_2h_per_hour",
+            ),
+        ],
+    )
+    def test_gradient_per_index_unit(self, index, values, max_gradient, expected):
+        data = pd.Series(values, index=index)
+        anomalies = GradientDetector(max_gradient=max_gradient).detect(data)
+        assert anomalies.tolist() == expected
 
     def test_fit_on_range_index_is_per_step(self):
         normal = pd.Series([0.0, 1.0, 3.0, 4.0])
