@@ -32,45 +32,6 @@ from tsod.custom_exceptions import (
 )
 
 
-@pytest.fixture
-def range_data_series():
-    normal_data = np.array([0, np.nan, 1, 0, 2, np.nan, 3.14, 4])
-    abnormal_data = np.array([-1.0, np.nan, 2.0, np.nan, 1.0, 0.0, 4.1, 10.0])
-    expected_anomalies = np.array([True, False, False, False, False, False, True, True])
-    time = pd.date_range(start="2020", periods=len(normal_data), freq="1h")
-    return (
-        pd.Series(normal_data, index=time),
-        pd.Series(abnormal_data, index=time),
-        expected_anomalies,
-    )
-
-
-@pytest.fixture
-def constant_gradient_data_series():
-    normal_data = np.array([0, np.nan, 1, 1.1, 1.4, 1.5555, 3.14, 4])
-    abnormal_data = np.array([-1, 2.0, 2.1, 2.2, 2.3, 2.4, 4, 10])
-    expected_anomalies = np.array([False, True, True, True, True, True, False, False])
-    time = pd.date_range(start="2020", periods=len(normal_data), freq="1h")
-    return (
-        pd.Series(normal_data, index=time),
-        pd.Series(abnormal_data, index=time),
-        expected_anomalies,
-    )
-
-
-@pytest.fixture
-def constant_data_series():
-    normal_data = np.array([0, np.nan, 1, 1.1, 1.4, 1.5555, 3.14, 4])
-    abnormal_data = np.array([-1, np.nan, 1, 1, 1, 1, 4, 10])
-    expected_anomalies = np.array([False, False, True, True, True, True, False, False])
-    time = pd.date_range(start="2020", periods=len(normal_data), freq="1h")
-    return (
-        pd.Series(normal_data, index=time),
-        pd.Series(abnormal_data, index=time),
-        expected_anomalies,
-    )
-
-
 class TestCombinedDetector:
     def test_fit(self, range_data_series):
         normal_data, abnormal_data, labels = range_data_series

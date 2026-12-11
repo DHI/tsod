@@ -35,12 +35,6 @@ class NoFit(Detector):
         return data.frame > 0
 
 
-@pytest.fixture
-def data():
-    index = pd.date_range("2020-01-01", periods=4, freq="1h")
-    return pd.Series([-1.0, 2.0, -3.0, 4.0], index=index, name="value")
-
-
 # --- Abstract class ------------------------------------------------------------
 
 
@@ -60,21 +54,21 @@ def test_subclass_without_detect_cannot_be_created():
 # --- fit -------------------------------------------------------------------------
 
 
-def test_fit_passes_a_series(data):
+def test_fit_passes_a_series(alternating_sign):
     detector = Recorder()
-    assert detector.fit(data) is detector
+    assert detector.fit(alternating_sign) is detector
     assert isinstance(detector.fitted_on, EvenlySpacedData)
-    pd.testing.assert_series_equal(detector.fitted_on.series, data)
+    pd.testing.assert_series_equal(detector.fitted_on.series, alternating_sign)
 
 
-def test_fit_on_one_column_frame_passes_its_column(data):
-    detector = Recorder().fit(data.to_frame())
-    pd.testing.assert_series_equal(detector.fitted_on.series, data)
+def test_fit_on_one_column_frame_passes_its_column(alternating_sign):
+    detector = Recorder().fit(alternating_sign.to_frame())
+    pd.testing.assert_series_equal(detector.fitted_on.series, alternating_sign)
 
 
-def test_default_fit_does_nothing(data):
+def test_default_fit_does_nothing(alternating_sign):
     detector = NoFit()
-    assert detector.fit(data) is detector
+    assert detector.fit(alternating_sign) is detector
     assert vars(detector) == {}
 
 
@@ -86,8 +80,8 @@ def test_fit_empty(empty):
         Recorder().fit(empty)
 
 
-def test_fit_on_several_columns(data):
-    frame = pd.DataFrame({"a": data, "b": data})
+def test_fit_on_several_columns(alternating_sign):
+    frame = pd.DataFrame({"a": alternating_sign, "b": alternating_sign})
     with pytest.raises(ValueError, match="exactly one column"):
         Recorder().fit(frame)
 
@@ -95,16 +89,18 @@ def test_fit_on_several_columns(data):
 # --- detect ----------------------------------------------------------------------
 
 
-def test_detect_on_series_passes_a_frame_and_returns_a_series(data):
+def test_detect_on_series_passes_a_frame_and_returns_a_series(alternating_sign):
     detector = Recorder()
-    result = detector.detect(data)
+    result = detector.detect(alternating_sign)
     assert isinstance(detector.detected_on, EvenlySpacedData)
-    pd.testing.assert_frame_equal(detector.detected_on.frame, data.to_frame())
-    pd.testing.assert_series_equal(result, data > 0)
+    pd.testing.assert_frame_equal(
+        detector.detected_on.frame, alternating_sign.to_frame()
+    )
+    pd.testing.assert_series_equal(result, alternating_sign > 0)
 
 
-def test_detect_on_frame_returns_a_frame(data):
-    frame = pd.DataFrame({"a": data, "b": -data})
+def test_detect_on_frame_returns_a_frame(alternating_sign):
+    frame = pd.DataFrame({"a": alternating_sign, "b": -alternating_sign})
     detector = Recorder()
     result = detector.detect(frame)
     assert detector.detected_on.frame is frame
@@ -114,8 +110,10 @@ def test_detect_on_frame_returns_a_frame(data):
 # --- validate --------------------------------------------------------------------
 
 
-def test_validate_turns_series_into_frame(data):
-    pd.testing.assert_frame_equal(Recorder().validate(data), data.to_frame())
+def test_validate_turns_series_into_frame(alternating_sign):
+    pd.testing.assert_frame_equal(
+        Recorder().validate(alternating_sign), alternating_sign.to_frame()
+    )
 
 
 @pytest.mark.parametrize(
@@ -145,8 +143,8 @@ def test_two_dimensional_array(method):
 
 
 @pytest.mark.parametrize("method", ["fit", "detect"])
-def test_duplicate_column_names(method, data):
-    frame = pd.concat([data, data], axis=1)
+def test_duplicate_column_names(method, alternating_sign):
+    frame = pd.concat([alternating_sign, alternating_sign], axis=1)
     with pytest.raises(ValueError, match="must be unique"):
         getattr(Recorder(), method)(frame)
 
@@ -159,10 +157,10 @@ def test_str_is_class_name():
 
 
 @pytest.mark.parametrize("path_type", [Path, str])
-def test_save_and_load(path_type, data, tmp_path):
-    detector = Recorder().fit(data)
+def test_save_and_load(path_type, alternating_sign, tmp_path):
+    detector = Recorder().fit(alternating_sign)
     path = path_type(tmp_path / "detector.joblib")
     detector.save(path)
     loaded = tsod.load(path)
     assert type(loaded) is Recorder
-    pd.testing.assert_series_equal(loaded.fitted_on.series, data)
+    pd.testing.assert_series_equal(loaded.fitted_on.series, alternating_sign)

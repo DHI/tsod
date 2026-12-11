@@ -42,6 +42,67 @@ def water_level():
     )
 
 
+# --- Small series ---------------------------------------------------------------
+
+
+@pytest.fixture
+def alternating_sign():
+    """4 hourly values with alternating sign: half are > 0."""
+    index = pd.date_range("2020-01-01", periods=4, freq="1h")
+    return pd.Series([-1.0, 2.0, -3.0, 4.0], index=index, name="value")
+
+
+@pytest.fixture
+def normal_with_nans_and_spike(smooth):
+    """`smooth` with NaN and a spike, so results contain True values."""
+    data = smooth.copy()
+    data.iloc[[3, 10, 11, 30]] = np.nan
+    data.iloc[24] += 50.0
+    return data
+
+
+# (normal, abnormal, expected anomalies), hourly, for one detector each
+
+
+@pytest.fixture
+def range_data_series():
+    normal_data = np.array([0, np.nan, 1, 0, 2, np.nan, 3.14, 4])
+    abnormal_data = np.array([-1.0, np.nan, 2.0, np.nan, 1.0, 0.0, 4.1, 10.0])
+    expected_anomalies = np.array([True, False, False, False, False, False, True, True])
+    time = pd.date_range(start="2020", periods=len(normal_data), freq="1h")
+    return (
+        pd.Series(normal_data, index=time),
+        pd.Series(abnormal_data, index=time),
+        expected_anomalies,
+    )
+
+
+@pytest.fixture
+def constant_gradient_data_series():
+    normal_data = np.array([0, np.nan, 1, 1.1, 1.4, 1.5555, 3.14, 4])
+    abnormal_data = np.array([-1, 2.0, 2.1, 2.2, 2.3, 2.4, 4, 10])
+    expected_anomalies = np.array([False, True, True, True, True, True, False, False])
+    time = pd.date_range(start="2020", periods=len(normal_data), freq="1h")
+    return (
+        pd.Series(normal_data, index=time),
+        pd.Series(abnormal_data, index=time),
+        expected_anomalies,
+    )
+
+
+@pytest.fixture
+def constant_data_series():
+    normal_data = np.array([0, np.nan, 1, 1.1, 1.4, 1.5555, 3.14, 4])
+    abnormal_data = np.array([-1, np.nan, 1, 1, 1, 1, 4, 10])
+    expected_anomalies = np.array([False, False, True, True, True, True, False, False])
+    time = pd.date_range(start="2020", periods=len(normal_data), freq="1h")
+    return (
+        pd.Series(normal_data, index=time),
+        pd.Series(abnormal_data, index=time),
+        expected_anomalies,
+    )
+
+
 # --- Indexes: 48 points, to put on `smooth` with smooth.set_axis(...) -----------
 
 
