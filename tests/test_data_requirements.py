@@ -221,6 +221,14 @@ def test_subclass_can_relax_requirement():
     AnySpacingDetector().detect(uneven_data)
 
 
+def test_gradient_subclass_that_relaxes_requirement_gets_a_hint():
+    class UnsortedGradientDetector(GradientDetector):
+        requires = IndexedData
+
+    with pytest.raises(TypeError, match="requires = SortedData"):
+        UnsortedGradientDetector().detect(unsorted_data)
+
+
 class OldStyleDetector(Detector):
     def _detect(self, data):
         return data.diff() > 0

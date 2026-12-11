@@ -8,38 +8,39 @@ from .base import Detector
 from .data import EvenlySpacedData, SeriesData, SortedData
 
 
-def _gradient(data: pd.DataFrame, periods: int = 1) -> pd.DataFrame:
+def _gradient(data: SeriesData, periods: int = 1) -> pd.DataFrame:
     """Rate of change per unit of the index.
 
     Per second for a DatetimeIndex or TimedeltaIndex, per base unit of the
     frequency for a PeriodIndex (per month for monthly periods, per hour for
     "2h"), per index unit for a numeric index (per step for the default
     RangeIndex).
-    """
-    if not isinstance(data, pd.DataFrame):
-        raise TypeError("Input data must be a pandas.DataFrame.")
 
-    index = data.index
+    `data` must be `SortedData`, so every step between index values is
+    positive. Detectors that call this set `requires = SortedData`.
+    """
+    if not isinstance(data, SortedData):
+        raise TypeError(
+            f"_gradient requires SortedData, got {type(data).__name__}. Set "
+            "requires = SortedData on the detector."
+        )
+
+    df = data.frame
+    index = df.index
     if isinstance(index, (pd.DatetimeIndex, pd.TimedeltaIndex)):
         dt = index.to_series().diff(periods).dt.total_seconds()
     elif isinstance(index, pd.PeriodIndex):
         # Ordinals count the frequency's base unit: hours for "2h" periods.
         dt = pd.Series(index.asi8, index=index).diff(periods).astype(float)
-    elif pd.api.types.is_numeric_dtype(index):
+    else:  # numeric, guaranteed by SortedData
         dt = index.to_series().diff(periods).astype(float)
-    else:
-        raise ValueError(
-            "Gradient calculation requires a datetime, timedelta, period or numeric "
-            "index. "
-            f"Got {type(index).__name__} with dtype {index.dtype} instead."
-        )
 
+    # Backward differences (periods < 0) have negative steps; flip them so
+    # the gradient keeps its sign.
     dt = dt * np.sign(periods)
-    if dt.min() < 1e-15:
-        raise ValueError("Index must be monotonically increasing")
 
     # Broadcast division with dataframe correctly
-    return data.diff(periods=periods).div(dt.to_numpy(), axis=0)
+    return df.diff(periods=periods).div(dt.to_numpy(), axis=0)
 
 
 class CombinedDetector(Detector, Sequence):
@@ -385,9 +386,9 @@ class ConstantGradientDetector(ConstantValueDetector):
 
     def _detect(self, data: SeriesData) -> pd.DataFrame:
         # Gradients account for the time between points, so spacing may vary
-        gradient = _gradient(data.frame, periods=1)
+        gradient = _gradient(data, periods=1)
         s1 = gradient.apply(self._detect_single_column, axis=0)
-        gradient = _gradient(data.frame, periods=-1)
+        gradient = _gradient(data, periods=-1)
         s2 = gradient.apply(self._detect_single_column, axis=0)
         return s1 | s2
 
@@ -429,7 +430,7 @@ class GradientDetector(Detector):
 
     def _fit(self, data: SeriesData):
         """Set max gradient based on data."""
-        gradients = _gradient(data.frame)
+        gradients = _gradient(data)
 
         # Filter based on direction
         if self._direction == "positive":
@@ -445,7 +446,7 @@ class GradientDetector(Detector):
         return self
 
     def _detect(self, data: SeriesData) -> pd.DataFrame:
-        gradient = _gradient(data.frame)
+        gradient = _gradient(data)
         if self._direction == "negative":
             return gradient < -self._max_gradient
         elif self._direction == "positive":
