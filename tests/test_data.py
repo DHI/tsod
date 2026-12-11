@@ -16,16 +16,24 @@ def frame(index):
 
 
 @pytest.mark.parametrize(
-    "index",
+    "index_name",
     [
-        pd.Index([0.0, 0.5, 1.0, 1.5]),
-        pd.timedelta_range(0, periods=5, freq="1s"),
-        pd.date_range("2020", periods=5, freq="10min", tz="Europe/Copenhagen"),
-        pd.period_range("2020-01", periods=4, freq="M"),
+        "range_index",
+        "float_index",
+        "datetime_index_across_dst",
+        "timedelta_index",
+        "period_index",
+        "period_index_2h",
     ],
-    ids=["float", "timedelta", "timezone-aware", "monthly-periods"],
 )
-def test_evenly_spaced_index_of_any_supported_type(index):
+def test_evenly_spaced_index_of_any_supported_type(index_name, request):
+    index = request.getfixturevalue(index_name)
+    assert type(categorize(frame(index))) is EvenlySpacedData
+
+
+def test_monthly_periods_are_even():
+    """Unlike calendar months as timestamps (test_calendar_months_are_uneven)."""
+    index = pd.period_range("2020-01", periods=4, freq="M")
     assert type(categorize(frame(index))) is EvenlySpacedData
 
 
