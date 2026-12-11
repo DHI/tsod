@@ -12,9 +12,13 @@ import pandas as pd
 import pytest
 
 from tsod import HampelDetector
-
-from .indexes import accepted_by, refused_by
-from tsod.custom_exceptions import InvalidArgumentError, NotIntegerError
+from tsod.custom_exceptions import (
+    InvalidArgumentError,
+    NotIntegerError,
+    UnevenSpacingError,
+    UnsortedIndexError,
+    UnsupportedIndexError,
+)
 
 
 class TestHampelDetector:
@@ -69,9 +73,19 @@ class TestHampelDetector:
     # --- Index: evenly spaced only, the detector counts points ----------------
 
     @pytest.mark.parametrize(
-        "index", accepted_by(HampelDetector.requires), indirect=True
+        "index_name",
+        [
+            "range_index",
+            "float_index",
+            "datetime_index_across_dst",
+            "timedelta_index",
+            "period_index",
+        ],
     )
-    def test_accepts_index(self, index, smooth, smooth_with_spike):
+    def test_accepts_evenly_spaced_index(
+        self, index_name, request, smooth, smooth_with_spike
+    ):
+        index = request.getfixturevalue(index_name)
         expected = HampelDetector().fit(smooth).detect(smooth_with_spike)
         assert expected.iloc[24]  # the spike is flagged on the hourly index
 
@@ -83,16 +97,17 @@ class TestHampelDetector:
         pd.testing.assert_index_equal(result.index, index)
         assert result.tolist() == expected.tolist()
 
-    @pytest.mark.parametrize(
-        ("index", "error", "message"),
-        refused_by(HampelDetector.requires),
-        indirect=["index"],
-    )
-    def test_refuses_index(self, index, error, message, smooth):
-        with pytest.raises(error, match=message):
-            HampelDetector().fit(smooth.set_axis(index))
-        with pytest.raises(error, match=message):
-            HampelDetector().detect(smooth.set_axis(index))
+    def test_refuses_missing_timestamp(self, smooth, datetime_index_one_missing):
+        with pytest.raises(UnevenSpacingError, match=r'resample\("h"\)'):
+            HampelDetector().detect(smooth.set_axis(datetime_index_one_missing))
+
+    def test_refuses_unsorted_index(self, smooth, unsorted_index):
+        with pytest.raises(UnsortedIndexError):
+            HampelDetector().detect(smooth.set_axis(unsorted_index))
+
+    def test_refuses_date_strings(self, smooth, date_string_index):
+        with pytest.raises(UnsupportedIndexError):
+            HampelDetector().detect(smooth.set_axis(date_string_index))
 
     # --- Invalid arguments ----------------------------------------------------
 

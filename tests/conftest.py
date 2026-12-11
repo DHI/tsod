@@ -6,8 +6,6 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from .indexes import INDEXES
-
 DATA_DIR = Path(__file__).parent / "data"
 
 
@@ -44,17 +42,47 @@ def water_level():
     )
 
 
-# --- Indexes -------------------------------------------------------------------
+# --- Indexes: 48 points, to put on `smooth` with smooth.set_axis(...) -----------
 
 
-@pytest.fixture(params=list(INDEXES))
-def index(request):
-    """One of the indexes in tests/indexes.py, by name.
+@pytest.fixture
+def range_index():
+    return pd.RangeIndex(48)
 
-    A test that asks for `index` runs once per index. To run it on some
-    indexes only, name them with indirect parametrization, e.g. with
-    `accepted_by()` or `refused_by()` from tests/indexes.py:
 
-        @pytest.mark.parametrize("index", ["range", "int"], indirect=True)
-    """
-    return INDEXES[request.param].index
+@pytest.fixture
+def float_index():
+    return pd.Index(np.arange(48) * 0.1)
+
+
+@pytest.fixture
+def datetime_index_across_dst():
+    """Hourly, crossing the DST change on 2020-03-29: steps are equal in UTC."""
+    return pd.date_range("2020-03-28", periods=48, freq="h", tz="Europe/Copenhagen")
+
+
+@pytest.fixture
+def timedelta_index():
+    return pd.timedelta_range(0, periods=48, freq="10s")
+
+
+@pytest.fixture
+def period_index():
+    return pd.period_range("2020-01-01", periods=48, freq="h")
+
+
+@pytest.fixture
+def datetime_index_one_missing():
+    """Hourly, with the timestamp at position 20 missing."""
+    return pd.date_range("2020-01-01", periods=49, freq="h").delete(20)
+
+
+@pytest.fixture
+def unsorted_index():
+    return pd.date_range("2020-01-01", periods=48, freq="h")[::-1]
+
+
+@pytest.fixture
+def date_string_index():
+    """Datetimes as text, as from a CSV read without parse_dates."""
+    return pd.date_range("2020-01-01", periods=48, freq="h").strftime("%Y-%m-%d %H:%M")

@@ -10,18 +10,9 @@ from tsod.data import (
     categorize,
 )
 
-from .indexes import INDEXES
-
 
 def frame(index):
     return pd.DataFrame({"x": np.arange(len(index), dtype=float)}, index=index)
-
-
-@pytest.mark.parametrize("name", INDEXES)
-def test_category_of_each_named_index(name):
-    # The index tests of every detector rely on these categories.
-    case = INDEXES[name]
-    assert type(categorize(frame(case.index))) is case.category
 
 
 @pytest.mark.parametrize(

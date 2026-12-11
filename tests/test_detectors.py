@@ -3,9 +3,9 @@
 Each class has the same sections: what the detector finds, which indexes it
 accepts and refuses, and its invalid arguments.
 
-The index tests take the indexes from tests/indexes.py: a detector accepts the
-indexes whose category satisfies its `requires`, and refuses the others with
-the error listed for each index.
+The index tests use the index fixtures in conftest.py. Each detector is tested
+on the indexes its `requires` accepts, and once for each kind of index it
+refuses; the details of each error are tested in test_data_requirements.py.
 """
 
 from pathlib import Path
@@ -25,7 +25,11 @@ from tsod import (
     RollingStandardDeviationDetector,
 )
 from tsod.base import Detector
-from .indexes import accepted_by, refused_by
+from tsod.custom_exceptions import (
+    UnevenSpacingError,
+    UnsortedIndexError,
+    UnsupportedIndexError,
+)
 
 
 @pytest.fixture
@@ -131,8 +135,20 @@ class TestCombinedDetector:
 
     # --- Index: as strict as its strictest detector, here Diff ----------------
 
-    @pytest.mark.parametrize("index", accepted_by(DiffDetector.requires), indirect=True)
-    def test_accepts_index(self, index, smooth, smooth_with_spike):
+    @pytest.mark.parametrize(
+        "index_name",
+        [
+            "range_index",
+            "float_index",
+            "datetime_index_across_dst",
+            "timedelta_index",
+            "period_index",
+        ],
+    )
+    def test_accepts_evenly_spaced_index(
+        self, index_name, request, smooth, smooth_with_spike
+    ):
+        index = request.getfixturevalue(index_name)
         expected = (
             CombinedDetector([RangeDetector(), DiffDetector()])
             .fit(smooth)
@@ -148,19 +164,22 @@ class TestCombinedDetector:
         pd.testing.assert_index_equal(result.index, index)
         assert result.tolist() == expected.tolist()
 
-    @pytest.mark.parametrize(
-        ("index", "error", "message"),
-        refused_by(DiffDetector.requires),
-        indirect=["index"],
-    )
-    def test_refuses_index(self, index, error, message, smooth):
-        with pytest.raises(error, match=message):
-            CombinedDetector([RangeDetector(), DiffDetector()]).fit(
-                smooth.set_axis(index)
-            )
-        with pytest.raises(error, match=message):
+    def test_refuses_missing_timestamp(self, smooth, datetime_index_one_missing):
+        with pytest.raises(UnevenSpacingError, match=r'resample\("h"\)'):
             CombinedDetector([RangeDetector(), DiffDetector()]).detect(
-                smooth.set_axis(index)
+                smooth.set_axis(datetime_index_one_missing)
+            )
+
+    def test_refuses_unsorted_index(self, smooth, unsorted_index):
+        with pytest.raises(UnsortedIndexError):
+            CombinedDetector([RangeDetector(), DiffDetector()]).detect(
+                smooth.set_axis(unsorted_index)
+            )
+
+    def test_refuses_date_strings(self, smooth, date_string_index):
+        with pytest.raises(UnsupportedIndexError):
+            CombinedDetector([RangeDetector(), DiffDetector()]).detect(
+                smooth.set_axis(date_string_index)
             )
 
     # --- Invalid arguments ----------------------------------------------------
@@ -233,9 +252,20 @@ class TestRangeDetector:
     # --- Index: ignored, each value is checked on its own ---------------------
 
     @pytest.mark.parametrize(
-        "index", accepted_by(RangeDetector.requires), indirect=True
+        "index_name",
+        [
+            "range_index",
+            "float_index",
+            "datetime_index_across_dst",
+            "timedelta_index",
+            "period_index",
+            "datetime_index_one_missing",
+            "unsorted_index",
+            "date_string_index",
+        ],
     )
-    def test_accepts_index(self, index, smooth, smooth_with_spike):
+    def test_accepts_any_index(self, index_name, request, smooth, smooth_with_spike):
+        index = request.getfixturevalue(index_name)
         expected = RangeDetector().fit(smooth).detect(smooth_with_spike)
         assert expected.iloc[24]  # the spike is flagged on the hourly index
 
@@ -302,8 +332,20 @@ class TestDiffDetector:
 
     # --- Index: evenly spaced only, the detector counts points ----------------
 
-    @pytest.mark.parametrize("index", accepted_by(DiffDetector.requires), indirect=True)
-    def test_accepts_index(self, index, smooth, smooth_with_spike):
+    @pytest.mark.parametrize(
+        "index_name",
+        [
+            "range_index",
+            "float_index",
+            "datetime_index_across_dst",
+            "timedelta_index",
+            "period_index",
+        ],
+    )
+    def test_accepts_evenly_spaced_index(
+        self, index_name, request, smooth, smooth_with_spike
+    ):
+        index = request.getfixturevalue(index_name)
         expected = DiffDetector().fit(smooth).detect(smooth_with_spike)
         assert expected.iloc[24]  # the spike is flagged on the hourly index
 
@@ -315,16 +357,17 @@ class TestDiffDetector:
         pd.testing.assert_index_equal(result.index, index)
         assert result.tolist() == expected.tolist()
 
-    @pytest.mark.parametrize(
-        ("index", "error", "message"),
-        refused_by(DiffDetector.requires),
-        indirect=["index"],
-    )
-    def test_refuses_index(self, index, error, message, smooth):
-        with pytest.raises(error, match=message):
-            DiffDetector().fit(smooth.set_axis(index))
-        with pytest.raises(error, match=message):
-            DiffDetector().detect(smooth.set_axis(index))
+    def test_refuses_missing_timestamp(self, smooth, datetime_index_one_missing):
+        with pytest.raises(UnevenSpacingError, match=r'resample\("h"\)'):
+            DiffDetector().detect(smooth.set_axis(datetime_index_one_missing))
+
+    def test_refuses_unsorted_index(self, smooth, unsorted_index):
+        with pytest.raises(UnsortedIndexError):
+            DiffDetector().detect(smooth.set_axis(unsorted_index))
+
+    def test_refuses_date_strings(self, smooth, date_string_index):
+        with pytest.raises(UnsupportedIndexError):
+            DiffDetector().detect(smooth.set_axis(date_string_index))
 
     # --- Invalid arguments ----------------------------------------------------
 
@@ -375,9 +418,19 @@ class TestRollingStandardDeviationDetector:
     # --- Index: evenly spaced only, the detector counts points ----------------
 
     @pytest.mark.parametrize(
-        "index", accepted_by(RollingStandardDeviationDetector.requires), indirect=True
+        "index_name",
+        [
+            "range_index",
+            "float_index",
+            "datetime_index_across_dst",
+            "timedelta_index",
+            "period_index",
+        ],
     )
-    def test_accepts_index(self, index, smooth, smooth_with_spike):
+    def test_accepts_evenly_spaced_index(
+        self, index_name, request, smooth, smooth_with_spike
+    ):
+        index = request.getfixturevalue(index_name)
         expected = (
             RollingStandardDeviationDetector().fit(smooth).detect(smooth_with_spike)
         )
@@ -391,16 +444,21 @@ class TestRollingStandardDeviationDetector:
         pd.testing.assert_index_equal(result.index, index)
         assert result.tolist() == expected.tolist()
 
-    @pytest.mark.parametrize(
-        ("index", "error", "message"),
-        refused_by(RollingStandardDeviationDetector.requires),
-        indirect=["index"],
-    )
-    def test_refuses_index(self, index, error, message, smooth):
-        with pytest.raises(error, match=message):
-            RollingStandardDeviationDetector().fit(smooth.set_axis(index))
-        with pytest.raises(error, match=message):
-            RollingStandardDeviationDetector().detect(smooth.set_axis(index))
+    def test_refuses_missing_timestamp(self, smooth, datetime_index_one_missing):
+        with pytest.raises(UnevenSpacingError, match=r'resample\("h"\)'):
+            RollingStandardDeviationDetector().detect(
+                smooth.set_axis(datetime_index_one_missing)
+            )
+
+    def test_refuses_unsorted_index(self, smooth, unsorted_index):
+        with pytest.raises(UnsortedIndexError):
+            RollingStandardDeviationDetector().detect(smooth.set_axis(unsorted_index))
+
+    def test_refuses_date_strings(self, smooth, date_string_index):
+        with pytest.raises(UnsupportedIndexError):
+            RollingStandardDeviationDetector().detect(
+                smooth.set_axis(date_string_index)
+            )
 
     # --- Invalid arguments ----------------------------------------------------
 
@@ -469,9 +527,18 @@ class TestConstantValueDetector:
     # --- Index: sorted; steps may vary, the detector compares neighbours -----
 
     @pytest.mark.parametrize(
-        "index", accepted_by(ConstantValueDetector.requires), indirect=True
+        "index_name",
+        [
+            "range_index",
+            "float_index",
+            "datetime_index_across_dst",
+            "timedelta_index",
+            "period_index",
+            "datetime_index_one_missing",
+        ],
     )
-    def test_accepts_index(self, index, smooth):
+    def test_accepts_sorted_index(self, index_name, request, smooth):
+        index = request.getfixturevalue(index_name)
         data = smooth.copy()
         data.iloc[20:25] = 1.0  # five constant values
         expected = ConstantValueDetector().detect(data)
@@ -481,16 +548,13 @@ class TestConstantValueDetector:
         pd.testing.assert_index_equal(result.index, index)
         assert result.tolist() == expected.tolist()
 
-    @pytest.mark.parametrize(
-        ("index", "error", "message"),
-        refused_by(ConstantValueDetector.requires),
-        indirect=["index"],
-    )
-    def test_refuses_index(self, index, error, message, smooth):
-        with pytest.raises(error, match=message):
-            ConstantValueDetector().fit(smooth.set_axis(index))
-        with pytest.raises(error, match=message):
-            ConstantValueDetector().detect(smooth.set_axis(index))
+    def test_refuses_unsorted_index(self, smooth, unsorted_index):
+        with pytest.raises(UnsortedIndexError):
+            ConstantValueDetector().detect(smooth.set_axis(unsorted_index))
+
+    def test_refuses_date_strings(self, smooth, date_string_index):
+        with pytest.raises(UnsupportedIndexError):
+            ConstantValueDetector().detect(smooth.set_axis(date_string_index))
 
     # --- Invalid arguments ----------------------------------------------------
 
@@ -549,31 +613,33 @@ class TestConstantGradientDetector:
         monthly = smooth.set_axis(pd.date_range("2020-01-01", periods=48, freq="MS"))
         assert not ConstantGradientDetector().detect(monthly).any()
 
-    # Indirect means the index is passed via the `index` fixture and not directly to the detector
-    # e.g. we only test with a subset of the indices in conftest.py
     @pytest.mark.parametrize(
-        "index", accepted_by(ConstantGradientDetector.requires), indirect=True
+        "index_name",
+        [
+            "range_index",
+            "float_index",
+            "datetime_index_across_dst",
+            "timedelta_index",
+            "period_index",
+            "datetime_index_one_missing",
+        ],
     )
-    def test_accepts_index(self, index, smooth):
+    def test_accepts_sorted_index(self, index_name, request, smooth):
+        index = request.getfixturevalue(index_name)
         data = smooth.copy()
         data.iloc[20:25] = np.arange(5.0)  # five points on a straight line
         result = ConstantGradientDetector().detect(data.set_axis(index))
         pd.testing.assert_index_equal(result.index, index)
         assert result.dtype == bool
-        # 20-23 on every accepted index. On datetime_jitter, point 24 is a
-        # jittered timestamp, so the line breaks there.
         assert result.iloc[20:24].all()
 
-    @pytest.mark.parametrize(
-        ("index", "error", "message"),
-        refused_by(ConstantGradientDetector.requires),
-        indirect=["index"],
-    )
-    def test_refuses_index(self, index, error, message, smooth):
-        with pytest.raises(error, match=message):
-            ConstantGradientDetector().fit(smooth.set_axis(index))
-        with pytest.raises(error, match=message):
-            ConstantGradientDetector().detect(smooth.set_axis(index))
+    def test_refuses_unsorted_index(self, smooth, unsorted_index):
+        with pytest.raises(UnsortedIndexError):
+            ConstantGradientDetector().detect(smooth.set_axis(unsorted_index))
+
+    def test_refuses_date_strings(self, smooth, date_string_index):
+        with pytest.raises(UnsupportedIndexError):
+            ConstantGradientDetector().detect(smooth.set_axis(date_string_index))
 
     # --- Invalid arguments ----------------------------------------------------
 
@@ -690,9 +756,18 @@ class TestGradientDetector:
         assert detector._max_gradient == 2.0
 
     @pytest.mark.parametrize(
-        "index", accepted_by(GradientDetector.requires), indirect=True
+        "index_name",
+        [
+            "range_index",
+            "float_index",
+            "datetime_index_across_dst",
+            "timedelta_index",
+            "period_index",
+            "datetime_index_one_missing",
+        ],
     )
-    def test_accepts_index(self, index, smooth, smooth_with_spike):
+    def test_accepts_sorted_index(self, index_name, request, smooth, smooth_with_spike):
+        index = request.getfixturevalue(index_name)
         result = (
             GradientDetector()
             .fit(smooth.set_axis(index))
@@ -701,18 +776,13 @@ class TestGradientDetector:
         pd.testing.assert_index_equal(result.index, index)
         assert result.iloc[24]
 
-    @pytest.mark.parametrize(
-        ("index", "error", "message"),
-        refused_by(GradientDetector.requires),
-        indirect=["index"],
-    )
-    def test_refuses_index(self, index, error, message, smooth):
-        with pytest.raises(error, match=message):
-            GradientDetector().fit(smooth.set_axis(index))
-        with pytest.raises(error, match=message):
-            GradientDetector().detect(smooth.set_axis(index))
-        with pytest.raises(error, match=message):
-            GradientDetector().fit(smooth.set_axis(index))
+    def test_refuses_unsorted_index(self, smooth, unsorted_index):
+        with pytest.raises(UnsortedIndexError):
+            GradientDetector().detect(smooth.set_axis(unsorted_index))
+
+    def test_refuses_date_strings(self, smooth, date_string_index):
+        with pytest.raises(UnsupportedIndexError):
+            GradientDetector().detect(smooth.set_axis(date_string_index))
 
     # --- Invalid arguments ----------------------------------------------------
 
