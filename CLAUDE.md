@@ -152,7 +152,7 @@ The library distinguishes between:
 - `tests/conftest.py`: all fixtures (`smooth`, `smooth_with_spike`, `water_level`, `alternating_sign`, `normal_with_nans_and_spike`, the `*_data_series` triples and the index fixtures); test files define none
 - Today's failures are marked `xfail(strict=True)`. After fixing one, remove the mark (the test then fails as XPASS)
 - **Adding a detector**: add it to `DETECTORS` in `test_common.py`, and add a `Test<Detector>` class to the test file that mirrors its module in `src/tsod`
-- Test data: build it in memory where possible. Stored files in `tests/data/`: `example.csv`, `water_level_labelled.csv` (water level with injected anomalies labelled in column `anomaly`, plus the `clean` series), `combined.joblib` (detector saved by an earlier version)
+- Test data: build it in memory where possible. Stored files in `tests/data/`: `example.csv` (used by the Getting started notebook, not by tests), `water_level_labelled.csv` (water level with injected anomalies labelled in column `anomaly`, plus the `clean` series), `combined.joblib` (detector saved by an earlier version)
 - CI runs on Ubuntu and Windows with Python 3.10, 3.14 and 3.15
 
 ## Important Conventions

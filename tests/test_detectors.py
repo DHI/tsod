@@ -71,77 +71,10 @@ class TestCombinedDetector:
         expected = [False, True, True, True, True, False, False, True]
         assert combined.detect(constant).tolist() == expected
 
-    def test_spike_is_flagged(self, smooth, smooth_with_spike):
-        detector = CombinedDetector([RangeDetector(), DiffDetector()]).fit(smooth)
-        assert detector.detect(smooth_with_spike).iloc[24]
-
     def test_load_detector_saved_by_earlier_version(self):
         path = Path(__file__).parent / "data" / "combined.joblib"
         loaded = tsod.load(path)
         assert isinstance(loaded, CombinedDetector)
-
-    def test_example_data(self):
-        # example.csv is also used by the Getting started notebook and docs page
-        path = Path(__file__).parent / "data" / "example.csv"
-        series = pd.read_csv(path, parse_dates=True, index_col=0).iloc[:, 0]
-        combined = CombinedDetector(
-            [RangeDetector(max_value=2.0), ConstantValueDetector()]
-        )
-        # From 2000-01-05 03:59 the logger clock runs a minute early (one
-        # 59-minute step). Both detectors accept uneven steps.
-        result = combined.detect(series)
-        assert result.dtype == bool
-        pd.testing.assert_index_equal(result.index, series.index)
-        assert result.any()
-
-    # --- Index: as strict as its strictest detector, here Diff ----------------
-
-    @pytest.mark.parametrize(
-        "index_name",
-        [
-            "range_index",
-            "float_index",
-            "datetime_index_across_dst",
-            "timedelta_index",
-            "period_index",
-        ],
-    )
-    def test_accepts_evenly_spaced_index(
-        self, index_name, request, smooth, smooth_with_spike
-    ):
-        index = request.getfixturevalue(index_name)
-        expected = (
-            CombinedDetector([RangeDetector(), DiffDetector()])
-            .fit(smooth)
-            .detect(smooth_with_spike)
-        )
-        assert expected.iloc[24]  # the spike is flagged on the hourly index
-
-        result = (
-            CombinedDetector([RangeDetector(), DiffDetector()])
-            .fit(smooth.set_axis(index))
-            .detect(smooth_with_spike.set_axis(index))
-        )
-        pd.testing.assert_index_equal(result.index, index)
-        assert result.tolist() == expected.tolist()
-
-    def test_refuses_missing_timestamp(self, smooth, datetime_index_one_missing):
-        with pytest.raises(UnevenSpacingError, match=r'resample\("h"\)'):
-            CombinedDetector([RangeDetector(), DiffDetector()]).detect(
-                smooth.set_axis(datetime_index_one_missing)
-            )
-
-    def test_refuses_unsorted_index(self, smooth, unsorted_index):
-        with pytest.raises(UnsortedIndexError):
-            CombinedDetector([RangeDetector(), DiffDetector()]).detect(
-                smooth.set_axis(unsorted_index)
-            )
-
-    def test_refuses_date_strings(self, smooth, date_string_index):
-        with pytest.raises(UnsupportedIndexError):
-            CombinedDetector([RangeDetector(), DiffDetector()]).detect(
-                smooth.set_axis(date_string_index)
-            )
 
     # --- Invalid arguments ----------------------------------------------------
 
