@@ -567,10 +567,15 @@ class TestGradientDetector:
 
     # --- Index: sorted; steps may vary, gradients use the time between points
 
-    def test_uneven_steps(self, smooth):
-        # Missing samples: the gradient uses the time between points
-        data = smooth.drop(smooth.index[[5, 6, 20, 35]])
-        assert not GradientDetector().fit(data).detect(data).any()
+    def test_gradient_uses_the_time_across_a_gap(self, datetime_index_one_missing):
+        # Rises 1 per hour of time, so 2 across the two-hour gap. Counted per
+        # step, the gap would give the largest gradient, 2 per hour.
+        hours = (
+            datetime_index_one_missing - datetime_index_one_missing[0]
+        ) / pd.Timedelta("1h")
+        rising = pd.Series(hours, index=datetime_index_one_missing)
+        detector = GradientDetector().fit(rising)
+        assert detector._max_gradient == pytest.approx(1 / 3600)
 
     @pytest.mark.parametrize(
         ("index_name", "per_unit"),
