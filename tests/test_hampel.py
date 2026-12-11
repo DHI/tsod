@@ -1,7 +1,7 @@
 """Tests of src/tsod/hampel.py.
 
 Same sections as the classes in test_detectors.py: what the detector finds,
-how it handles the indexes of the `index` fixture, and its invalid arguments.
+which indexes it accepts and refuses, and its invalid arguments.
 """
 
 import subprocess
@@ -12,6 +12,8 @@ import pandas as pd
 import pytest
 
 from tsod import HampelDetector
+
+from .indexes import accepted_by, refused_by
 from tsod.custom_exceptions import InvalidArgumentError, NotIntegerError
 
 
@@ -66,22 +68,27 @@ class TestHampelDetector:
 
     # --- Index: evenly spaced only, the detector counts points ----------------
 
-    def test_accepts_evenly_spaced_index(
-        self, evenly_spaced_index, smooth, smooth_with_spike
-    ):
+    @pytest.mark.parametrize(
+        "index", accepted_by(HampelDetector.requires), indirect=True
+    )
+    def test_accepts_index(self, index, smooth, smooth_with_spike):
         expected = HampelDetector().fit(smooth).detect(smooth_with_spike)
         assert expected.iloc[24]  # the spike is flagged on the hourly index
 
         result = (
             HampelDetector()
-            .fit(smooth.set_axis(evenly_spaced_index))
-            .detect(smooth_with_spike.set_axis(evenly_spaced_index))
+            .fit(smooth.set_axis(index))
+            .detect(smooth_with_spike.set_axis(index))
         )
-        pd.testing.assert_index_equal(result.index, evenly_spaced_index)
+        pd.testing.assert_index_equal(result.index, index)
         assert result.tolist() == expected.tolist()
 
-    def test_refuses_other_index(self, refused_index, smooth):
-        index, error, message = refused_index
+    @pytest.mark.parametrize(
+        ("index", "error", "message"),
+        refused_by(HampelDetector.requires),
+        indirect=["index"],
+    )
+    def test_refuses_index(self, index, error, message, smooth):
         with pytest.raises(error, match=message):
             HampelDetector().fit(smooth.set_axis(index))
         with pytest.raises(error, match=message):
