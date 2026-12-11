@@ -362,26 +362,23 @@ class TestRollingStandardDeviationDetector:
 
 
 class TestConstantValueDetector:
-    def test_window_size(self, constant_data_series):
-        good_data, abnormal_data, _ = constant_data_series
+    @pytest.mark.parametrize(
+        ("window_size", "series", "n_flagged"),
+        [
+            (2, "normal", 0),  # no two neighbours are equal
+            (3, "abnormal", 4),  # the four 1.0 values
+            (4, "abnormal", 4),  # still the four 1.0 values
+            (5, "abnormal", 0),  # four constant values are fewer than the window
+        ],
+    )
+    def test_window_size(self, window_size, series, n_flagged, constant_data_series):
+        normal_data, abnormal_data, _ = constant_data_series
+        data = {"normal": normal_data, "abnormal": abnormal_data}[series]
 
-        detector = ConstantValueDetector(2, 0.0001)
-        anomalies = detector.detect(good_data)
+        anomalies = ConstantValueDetector(window_size, threshold=0.0001).detect(data)
 
-        assert len(anomalies) == len(good_data)
-        assert sum(anomalies) == 0
-
-        detector = ConstantValueDetector(3, 0.0001)
-        anomalies = detector.detect(abnormal_data)
-
-        assert len(anomalies) == len(abnormal_data)
-        assert sum(anomalies) == 4
-
-        detector = ConstantValueDetector(4, 0.0001)
-        anomalies = detector.detect(abnormal_data)
-
-        assert len(anomalies) == len(abnormal_data)
-        assert sum(anomalies) == 4
+        assert len(anomalies) == len(data)
+        assert anomalies.sum() == n_flagged
 
     def test_large_threshold(self, constant_data_series):
         good_data, abnormal_data, _ = constant_data_series
