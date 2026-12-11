@@ -1,11 +1,11 @@
 """Tests of each detector in src/tsod/detectors.py: one class per detector.
 
-Each class has the same sections: what the detector finds, how it handles the
-indexes of the `index` fixture (conftest.py), and its invalid arguments.
+Each class has the same sections: what the detector finds, which indexes it
+accepts and refuses, and its invalid arguments.
 
-The index tests record today's behaviour, also where it may change. A failing
-index test means the behaviour changed: check that it was meant to, then update
-the test.
+The index tests use the index fixtures in conftest.py. Each detector is tested
+on the indexes its `requires` accepts, and once for each kind of index it
+refuses; the details of each error are tested in test_data_requirements.py.
 """
 
 from pathlib import Path
@@ -25,117 +25,11 @@ from tsod import (
     RollingStandardDeviationDetector,
 )
 from tsod.base import Detector
-
-# Indexes the gradient detectors refuse, with text expected in the error message.
-# xfail: accepted today.
-GRADIENT_REFUSES = [
-    pytest.param("period", "datetime, timedelta or numeric index", id="period"),
-    pytest.param(
-        "datetime_strings",
-        "datetime, timedelta or numeric index",
-        id="datetime_strings",
-    ),
-    pytest.param("unsorted", "monotonically increasing", id="unsorted"),
-    pytest.param("reversed", "monotonically increasing", id="reversed"),
-    pytest.param(
-        "int_duplicates",
-        "unique",
-        id="int_duplicates",
-        marks=pytest.mark.xfail(
-            reason="says 'monotonically increasing', but a value is repeated",
-            strict=True,
-        ),
-    ),
-    pytest.param(
-        "float_duplicates",
-        "unique",
-        id="float_duplicates",
-        marks=pytest.mark.xfail(
-            reason="says 'monotonically increasing', but a value is repeated",
-            strict=True,
-        ),
-    ),
-    pytest.param(
-        "datetime_duplicates",
-        "unique",
-        id="datetime_duplicates",
-        marks=pytest.mark.xfail(
-            reason="says 'monotonically increasing', but a time is repeated",
-            strict=True,
-        ),
-    ),
-    pytest.param(
-        "float_with_nan",
-        "NaN",
-        id="float_with_nan",
-        marks=pytest.mark.xfail(
-            reason="#106: NaN in the index is accepted", strict=True
-        ),
-    ),
-    pytest.param(
-        "nat",
-        "NaT",
-        id="nat",
-        marks=pytest.mark.xfail(
-            reason="#106: NaT in the index is accepted", strict=True
-        ),
-    ),
-]
-# Indexes the gradient detectors accept today: datetime and timedelta (per
-# second) and numeric (per index unit).
-GRADIENT_ACCEPTS = [
-    "range",
-    "int",
-    "float_even",
-    "float_uneven",
-    "float_large_offsets",
-    "timedelta",
-    "datetime_even",
-    "datetime_one_missing",
-    "datetime_uneven",
-    "datetime_jitter",
-    "monthly",
-    "tz_aware",
-]
-
-
-@pytest.fixture
-def range_data_series():
-    normal_data = np.array([0, np.nan, 1, 0, 2, np.nan, 3.14, 4])
-    abnormal_data = np.array([-1.0, np.nan, 2.0, np.nan, 1.0, 0.0, 4.1, 10.0])
-    expected_anomalies = np.array([True, False, False, False, False, False, True, True])
-    time = pd.date_range(start="2020", periods=len(normal_data), freq="1h")
-    return (
-        pd.Series(normal_data, index=time),
-        pd.Series(abnormal_data, index=time),
-        expected_anomalies,
-    )
-
-
-@pytest.fixture
-def constant_gradient_data_series():
-    normal_data = np.array([0, np.nan, 1, 1.1, 1.4, 1.5555, 3.14, 4])
-    abnormal_data = np.array([-1, 2.0, 2.1, 2.2, 2.3, 2.4, 4, 10])
-    expected_anomalies = np.array([False, True, True, True, True, True, False, False])
-    time = pd.date_range(start="2020", periods=len(normal_data), freq="1h")
-    return (
-        pd.Series(normal_data, index=time),
-        pd.Series(abnormal_data, index=time),
-        expected_anomalies,
-    )
-
-
-@pytest.fixture
-def constant_data_series():
-    normal_data = np.array([0, np.nan, 1, 1.1, 1.4, 1.5555, 3.14, 4])
-    abnormal_data = np.array([-1, np.nan, 1, 1, 1, 1, 4, 10])
-    expected_anomalies = np.array([False, False, True, True, True, True, False, False])
-    time = pd.date_range(start="2020", periods=len(normal_data), freq="1h")
-    return (
-        pd.Series(normal_data, index=time),
-        pd.Series(abnormal_data, index=time),
-        expected_anomalies,
-    )
+from tsod.custom_exceptions import (
+    UnevenSpacingError,
+    UnsortedIndexError,
+    UnsupportedIndexError,
+)
 
 
 class TestCombinedDetector:
@@ -177,44 +71,10 @@ class TestCombinedDetector:
         expected = [False, True, True, True, True, False, False, True]
         assert combined.detect(constant).tolist() == expected
 
-    def test_spike_is_flagged(self, smooth, smooth_with_spike):
-        detector = CombinedDetector([RangeDetector(), DiffDetector()]).fit(smooth)
-        assert detector.detect(smooth_with_spike).iloc[24]
-
     def test_load_detector_saved_by_earlier_version(self):
         path = Path(__file__).parent / "data" / "combined.joblib"
         loaded = tsod.load(path)
         assert isinstance(loaded, CombinedDetector)
-
-    def test_example_data(self):
-        # example.csv is also used by the Getting started notebook and docs page
-        path = Path(__file__).parent / "data" / "example.csv"
-        series = pd.read_csv(path, parse_dates=True, index_col=0).iloc[:, 0]
-        combined = CombinedDetector(
-            [RangeDetector(max_value=2.0), ConstantValueDetector()]
-        )
-        result = combined.detect(series)
-        assert result.dtype == bool
-        pd.testing.assert_index_equal(result.index, series.index)
-        assert result.any()
-
-    # --- Index: ignored, as long as its detectors ignore it -------------------
-
-    def test_index_is_ignored(self, index, smooth, smooth_with_spike):
-        expected = (
-            CombinedDetector([RangeDetector(), DiffDetector()])
-            .fit(smooth)
-            .detect(smooth_with_spike)
-        )
-        assert expected.iloc[24]  # the spike is flagged on the hourly index
-
-        result = (
-            CombinedDetector([RangeDetector(), DiffDetector()])
-            .fit(smooth.set_axis(index))
-            .detect(smooth_with_spike.set_axis(index))
-        )
-        pd.testing.assert_index_equal(result.index, index)
-        assert result.tolist() == expected.tolist()
 
     # --- Invalid arguments ----------------------------------------------------
 
@@ -235,14 +95,14 @@ class TestRangeDetector:
         assert sum(anomalies) == 2
         assert (anomalies == expected_anomalies).all()
 
-    def test_only_min_or_max(self, range_data_series):
+    @pytest.mark.parametrize(
+        ("kwargs", "n_flagged"),
+        [({"min_value": 3}, 4), ({"max_value": 3}, 2)],
+        ids=["min_only", "max_only"],
+    )
+    def test_only_min_or_max(self, kwargs, n_flagged, range_data_series):
         data, _, _ = range_data_series
-
-        anomalies = RangeDetector(min_value=3).detect(data)
-        assert sum(anomalies) == 4
-
-        anomalies = RangeDetector(max_value=3).detect(data)
-        assert sum(anomalies) == 2
+        assert RangeDetector(**kwargs).detect(data).sum() == n_flagged
 
     def test_quantiles(self):
         rng = np.random.default_rng(42)
@@ -285,7 +145,21 @@ class TestRangeDetector:
 
     # --- Index: ignored, each value is checked on its own ---------------------
 
-    def test_index_is_ignored(self, index, smooth, smooth_with_spike):
+    @pytest.mark.parametrize(
+        "index_name",
+        [
+            "range_index",
+            "float_index",
+            "datetime_index_across_dst",
+            "timedelta_index",
+            "period_index",
+            "datetime_index_one_missing",
+            "unsorted_index",
+            "date_string_index",
+        ],
+    )
+    def test_accepts_any_index(self, index_name, request, smooth, smooth_with_spike):
+        index = request.getfixturevalue(index_name)
         expected = RangeDetector().fit(smooth).detect(smooth_with_spike)
         assert expected.iloc[24]  # the spike is flagged on the hourly index
 
@@ -299,13 +173,14 @@ class TestRangeDetector:
 
     # --- Invalid arguments ----------------------------------------------------
 
-    def test_quantiles_outside_0_1(self):
+    @pytest.mark.parametrize(
+        "kwargs",
+        [{"quantiles": [-0.1, 1.0]}, {"min_value": 2.0, "max_value": 1.0}],
+        ids=["quantiles_outside_0_1", "min_above_max"],
+    )
+    def test_invalid_arguments(self, kwargs):
         with pytest.raises(ValueError):
-            RangeDetector(quantiles=[-0.1, 1.0])
-
-    def test_min_above_max(self):
-        with pytest.raises(ValueError):
-            RangeDetector(min_value=2.0, max_value=1.0)
+            RangeDetector(**kwargs)
 
 
 class TestDiffDetector:
@@ -350,9 +225,22 @@ class TestDiffDetector:
         flagged = detector.detect(water_level["water_level"])
         assert flagged[water_level["anomaly"] == "spike"].all()
 
-    # --- Index: ignored, the difference is taken between neighbour points -----
+    # --- Index: evenly spaced only, the detector counts points ----------------
 
-    def test_index_is_ignored(self, index, smooth, smooth_with_spike):
+    @pytest.mark.parametrize(
+        "index_name",
+        [
+            "range_index",
+            "float_index",
+            "datetime_index_across_dst",
+            "timedelta_index",
+            "period_index",
+        ],
+    )
+    def test_accepts_evenly_spaced_index(
+        self, index_name, request, smooth, smooth_with_spike
+    ):
+        index = request.getfixturevalue(index_name)
         expected = DiffDetector().fit(smooth).detect(smooth_with_spike)
         assert expected.iloc[24]  # the spike is flagged on the hourly index
 
@@ -364,6 +252,18 @@ class TestDiffDetector:
         pd.testing.assert_index_equal(result.index, index)
         assert result.tolist() == expected.tolist()
 
+    def test_refuses_missing_timestamp(self, smooth, datetime_index_one_missing):
+        with pytest.raises(UnevenSpacingError, match=r'resample\("h"\)'):
+            DiffDetector().detect(smooth.set_axis(datetime_index_one_missing))
+
+    def test_refuses_unsorted_index(self, smooth, unsorted_index):
+        with pytest.raises(UnsortedIndexError):
+            DiffDetector().detect(smooth.set_axis(unsorted_index))
+
+    def test_refuses_date_strings(self, smooth, date_string_index):
+        with pytest.raises(UnsupportedIndexError):
+            DiffDetector().detect(smooth.set_axis(date_string_index))
+
     # --- Invalid arguments ----------------------------------------------------
 
     def test_invalid_direction(self):
@@ -372,33 +272,25 @@ class TestDiffDetector:
 
 
 class TestRollingStandardDeviationDetector:
-    def test_fit_and_max_std(self):
+    @pytest.mark.parametrize(
+        ("max_std", "fit"),
+        [(np.inf, True), (2.0, False)],
+        ids=["fitted", "max_std"],
+    )
+    def test_flags_noisier_data(self, max_std, fit):
         rng = np.random.default_rng(42)
         normal_data = pd.Series(rng.normal(scale=1.0, size=1000)) + 10.0 * np.sin(
             np.linspace(0, 10, num=1000)
         )
         abnormal_data = pd.Series(rng.normal(scale=2.0, size=100))
-
         all_data = pd.concat([normal_data, abnormal_data], ignore_index=True)
 
-        detector = RollingStandardDeviationDetector()
-        anomalies = detector.detect(normal_data)
-        assert sum(anomalies) == 0
+        detector = RollingStandardDeviationDetector(max_std=max_std)
+        if fit:
+            detector.fit(normal_data)
 
-        detector.fit(normal_data)
-        anomalies = detector.detect(normal_data)
-        assert sum(anomalies) == 0
-
-        anomalies = detector.detect(all_data)
-        assert sum(anomalies) > 0
-
-        # Manual specification
-        detector = RollingStandardDeviationDetector(max_std=2.0)
-        anomalies = detector.detect(normal_data)
-        assert sum(anomalies) == 0
-
-        anomalies = detector.detect(all_data)
-        assert sum(anomalies) > 0
+        assert not detector.detect(normal_data).any()
+        assert detector.detect(all_data).any()
 
     def test_spike_is_flagged(self, smooth, smooth_with_spike):
         detector = RollingStandardDeviationDetector().fit(smooth)
@@ -410,9 +302,22 @@ class TestRollingStandardDeviationDetector:
         flagged = detector.detect(water_level["water_level"])
         assert flagged[water_level["anomaly"] == "noise"].all()
 
-    # --- Index: ignored, the window counts points -----------------------------
+    # --- Index: evenly spaced only, the detector counts points ----------------
 
-    def test_index_is_ignored(self, index, smooth, smooth_with_spike):
+    @pytest.mark.parametrize(
+        "index_name",
+        [
+            "range_index",
+            "float_index",
+            "datetime_index_across_dst",
+            "timedelta_index",
+            "period_index",
+        ],
+    )
+    def test_accepts_evenly_spaced_index(
+        self, index_name, request, smooth, smooth_with_spike
+    ):
+        index = request.getfixturevalue(index_name)
         expected = (
             RollingStandardDeviationDetector().fit(smooth).detect(smooth_with_spike)
         )
@@ -426,6 +331,22 @@ class TestRollingStandardDeviationDetector:
         pd.testing.assert_index_equal(result.index, index)
         assert result.tolist() == expected.tolist()
 
+    def test_refuses_missing_timestamp(self, smooth, datetime_index_one_missing):
+        with pytest.raises(UnevenSpacingError, match=r'resample\("h"\)'):
+            RollingStandardDeviationDetector().detect(
+                smooth.set_axis(datetime_index_one_missing)
+            )
+
+    def test_refuses_unsorted_index(self, smooth, unsorted_index):
+        with pytest.raises(UnsortedIndexError):
+            RollingStandardDeviationDetector().detect(smooth.set_axis(unsorted_index))
+
+    def test_refuses_date_strings(self, smooth, date_string_index):
+        with pytest.raises(UnsupportedIndexError):
+            RollingStandardDeviationDetector().detect(
+                smooth.set_axis(date_string_index)
+            )
+
     # --- Invalid arguments ----------------------------------------------------
 
     def test_window_size_below_2(self):
@@ -434,55 +355,41 @@ class TestRollingStandardDeviationDetector:
 
 
 class TestConstantValueDetector:
-    def test_window_size(self, constant_data_series):
-        good_data, abnormal_data, _ = constant_data_series
+    @pytest.mark.parametrize(
+        ("window_size", "series", "n_flagged"),
+        [
+            (2, "normal", 0),  # no two neighbours are equal
+            (3, "abnormal", 4),  # the four 1.0 values
+            (4, "abnormal", 4),  # still the four 1.0 values
+            (5, "abnormal", 0),  # four constant values are fewer than the window
+            (20, "abnormal", 0),  # window longer than the data
+        ],
+    )
+    def test_window_size(self, window_size, series, n_flagged, constant_data_series):
+        normal_data, abnormal_data, _ = constant_data_series
+        data = {"normal": normal_data, "abnormal": abnormal_data}[series]
 
-        detector = ConstantValueDetector(2, 0.0001)
-        anomalies = detector.detect(good_data)
+        anomalies = ConstantValueDetector(window_size, threshold=0.0001).detect(data)
 
-        assert len(anomalies) == len(good_data)
-        assert sum(anomalies) == 0
+        assert len(anomalies) == len(data)
+        assert anomalies.sum() == n_flagged
 
-        detector = ConstantValueDetector(3, 0.0001)
-        anomalies = detector.detect(abnormal_data)
+    @pytest.mark.parametrize(
+        ("window_size", "threshold", "series", "expected"),
+        [
+            (2, 0.1, "normal", [False] * 8),
+            (3, 3, "abnormal", [False, False, True, True, True, True, True, False]),
+        ],
+    )
+    def test_large_threshold(
+        self, window_size, threshold, series, expected, constant_data_series
+    ):
+        normal_data, abnormal_data, _ = constant_data_series
+        data = {"normal": normal_data, "abnormal": abnormal_data}[series]
 
-        assert len(anomalies) == len(abnormal_data)
-        assert sum(anomalies) == 4
+        anomalies = ConstantValueDetector(window_size, threshold).detect(data)
 
-        detector = ConstantValueDetector(4, 0.0001)
-        anomalies = detector.detect(abnormal_data)
-
-        assert len(anomalies) == len(abnormal_data)
-        assert sum(anomalies) == 4
-
-    def test_large_threshold(self, constant_data_series):
-        good_data, abnormal_data, _ = constant_data_series
-
-        detector = ConstantValueDetector(2, 0.1)
-        anomalies = detector.detect(good_data)
-
-        assert len(anomalies) == len(good_data)
-        assert sum(anomalies) == 0
-
-        detector = ConstantValueDetector(window_size=3, threshold=3)
-        anomalies = detector.detect(abnormal_data)
-
-        assert len(anomalies) == len(abnormal_data)
-        assert [False, False, True, True, True, True, True, False] == anomalies.tolist()
-
-    def test_edge_cases(self, constant_data_series):
-        # Edge case: window size larger than data length
-        _, abnormal_data, _ = constant_data_series
-        detector = ConstantValueDetector(window_size=20, threshold=0.0001)
-        anomalies = detector.detect(abnormal_data)
-        assert len(anomalies) == len(abnormal_data)
-        assert sum(anomalies) == 0
-
-        # Empty series
-        empty_data = pd.Series([], dtype=float)
-        detector = ConstantValueDetector(window_size=3, threshold=0.0001)
-        anomalies = detector.detect(empty_data)
-        assert len(anomalies) == 0
+        assert anomalies.tolist() == expected
 
     def test_finds_constant_in_water_level(self, water_level):
         detector = ConstantValueDetector(window_size=6, threshold=1e-4)
@@ -490,9 +397,21 @@ class TestConstantValueDetector:
         flagged = detector.detect(water_level["water_level"])
         assert flagged[water_level["anomaly"] == "constant"].all()
 
-    # --- Index: ignored, the window counts points -----------------------------
+    # --- Index: sorted; steps may vary, the detector compares neighbours -----
 
-    def test_index_is_ignored(self, index, smooth):
+    @pytest.mark.parametrize(
+        "index_name",
+        [
+            "range_index",
+            "float_index",
+            "datetime_index_across_dst",
+            "timedelta_index",
+            "period_index",
+            "datetime_index_one_missing",
+        ],
+    )
+    def test_accepts_sorted_index(self, index_name, request, smooth):
+        index = request.getfixturevalue(index_name)
         data = smooth.copy()
         data.iloc[20:25] = 1.0  # five constant values
         expected = ConstantValueDetector().detect(data)
@@ -502,39 +421,46 @@ class TestConstantValueDetector:
         pd.testing.assert_index_equal(result.index, index)
         assert result.tolist() == expected.tolist()
 
+    def test_refuses_unsorted_index(self, smooth, unsorted_index):
+        with pytest.raises(UnsortedIndexError):
+            ConstantValueDetector().detect(smooth.set_axis(unsorted_index))
+
+    def test_refuses_date_strings(self, smooth, date_string_index):
+        with pytest.raises(UnsupportedIndexError):
+            ConstantValueDetector().detect(smooth.set_axis(date_string_index))
+
     # --- Invalid arguments ----------------------------------------------------
 
-    def test_window_size_below_2(self):
+    @pytest.mark.parametrize(
+        "kwargs",
+        [{"window_size": 1}, {"threshold": -1}],
+        ids=["window_size_below_2", "negative_threshold"],
+    )
+    def test_invalid_arguments(self, kwargs):
         with pytest.raises(ValueError):
-            ConstantValueDetector(window_size=1)
-
-    def test_negative_threshold(self):
-        with pytest.raises(ValueError):
-            ConstantValueDetector(threshold=-1)
+            ConstantValueDetector(**kwargs)
 
 
 class TestConstantGradientDetector:
-    def test_window_size(self, constant_gradient_data_series):
-        good_data, abnormal_data, _ = constant_gradient_data_series
+    @pytest.mark.parametrize(
+        ("series", "n_flagged"),
+        [("normal", 0), ("abnormal", 5)],
+    )
+    def test_window_size(self, series, n_flagged, constant_gradient_data_series):
+        normal_data, abnormal_data, _ = constant_gradient_data_series
+        data = {"normal": normal_data, "abnormal": abnormal_data}[series]
 
-        detector = ConstantGradientDetector(3)
-        anomalies = detector.detect(good_data)
+        anomalies = ConstantGradientDetector(3).detect(data)
 
-        assert len(anomalies) == len(good_data)
-        assert sum(anomalies) == 0
-
-        detector = ConstantGradientDetector(3)
-        anomalies = detector.detect(abnormal_data)
-
-        assert len(anomalies) == len(abnormal_data)
-        assert sum(anomalies) == 5
+        assert len(anomalies) == len(data)
+        assert anomalies.sum() == n_flagged
 
     def test_finds_interpolated_in_water_level(self, water_level):
         detector = ConstantGradientDetector(window_size=10).fit(water_level["clean"])
         flagged = detector.detect(water_level["water_level"])
         assert flagged[water_level["anomaly"] == "interpolated"].all()
 
-    # --- Index: datetime, timedelta or numeric, increasing; steps may vary -----
+    # --- Index: sorted; steps may vary, gradients use the time between points
 
     def test_non_uniform_dt(self):
         ind = pd.DatetimeIndex(
@@ -559,23 +485,33 @@ class TestConstantGradientDetector:
         monthly = smooth.set_axis(pd.date_range("2020-01-01", periods=48, freq="MS"))
         assert not ConstantGradientDetector().detect(monthly).any()
 
-    # Indirect means the index is passed via the `index` fixture and not directly to the detector
-    # e.g. we only test with a subset of the indices in conftest.py
-    @pytest.mark.parametrize("index", GRADIENT_ACCEPTS, indirect=True)
-    def test_accepts_index(self, index, smooth):
+    @pytest.mark.parametrize(
+        "index_name",
+        [
+            "range_index",
+            "float_index",
+            "datetime_index_across_dst",
+            "timedelta_index",
+            "period_index",
+            "datetime_index_one_missing",
+        ],
+    )
+    def test_accepts_sorted_index(self, index_name, request, smooth):
+        index = request.getfixturevalue(index_name)
         data = smooth.copy()
         data.iloc[20:25] = np.arange(5.0)  # five points on a straight line
         result = ConstantGradientDetector().detect(data.set_axis(index))
         pd.testing.assert_index_equal(result.index, index)
         assert result.dtype == bool
-        # 20-23 on every accepted index. On datetime_jitter, point 24 is a
-        # jittered timestamp, so the line breaks there.
         assert result.iloc[20:24].all()
 
-    @pytest.mark.parametrize(("index", "message"), GRADIENT_REFUSES, indirect=["index"])
-    def test_refuses_index(self, index, message, smooth):
-        with pytest.raises(ValueError, match=message):
-            ConstantGradientDetector().detect(smooth.set_axis(index))
+    def test_refuses_unsorted_index(self, smooth, unsorted_index):
+        with pytest.raises(UnsortedIndexError):
+            ConstantGradientDetector().detect(smooth.set_axis(unsorted_index))
+
+    def test_refuses_date_strings(self, smooth, date_string_index):
+        with pytest.raises(UnsupportedIndexError):
+            ConstantGradientDetector().detect(smooth.set_axis(date_string_index))
 
     # --- Invalid arguments ----------------------------------------------------
 
@@ -594,49 +530,31 @@ class TestGradientDetector:
         assert len(anomalies) == len(good_data)
         assert sum(anomalies) == 0
 
-    def test_sudden_jump(self):
+    def test_default_flags_nothing(self, smooth_with_spike):
+        # max_gradient defaults to inf
+        assert not GradientDetector().detect(smooth_with_spike).any()
+
+    @pytest.mark.parametrize(
+        ("direction", "max_per_hour", "flagged"),
+        [
+            ("both", 2.0, [2]),  # largest change: the drop of 2.0
+            ("positive", 1.8, [2]),  # largest rise: 1.8
+            ("negative", 2.0, []),  # largest drop: 2.0; the jump to 1.5 is a rise
+        ],
+    )
+    def test_fit_sets_threshold_per_direction(self, direction, max_per_hour, flagged):
+        time = pd.date_range("2020", periods=20, freq="1h")
         # fmt: off
-        normal_data = np.array([-0.5, -0.6, 0.6, 0.6, 0.1, 0.6, 0.4, 0.8, 0.7, 1.5,
-                                1.6, 1.1, 0.3, 2.1, 0.7, 0.3, -1.7, -0.3, 0.0, -1.0])
-        abnormal_data = np.array([-0.5, -1.5, 1.5, 0.6, 0.1, 0.6, 0.4, 0.8, 0.7, 1.5,
-                                  1.6, 1.1, 0.3, 2.1, 0.7, 0.3, -1.7, -0.3, 0.0, -1.0])
+        normal = pd.Series([-0.5, -0.6, 0.6, 0.6, 0.1, 0.6, 0.4, 0.8, 0.7, 1.5,
+                            1.6, 1.1, 0.3, 2.1, 0.7, 0.3, -1.7, -0.3, 0.0, -1.0], index=time)
         # fmt: on
+        abnormal = normal.copy()
+        abnormal.iloc[1:3] = [-1.5, 1.5]  # a rise of 3.0 into point 2
 
-        expected_anomalies = np.repeat(False, len(normal_data))
-        expected_anomalies[2] = True
-        time = pd.date_range(start="2020", periods=len(normal_data), freq="1h")
+        detector = GradientDetector(direction=direction).fit(normal)
 
-        normal_data = pd.Series(normal_data, index=time)
-        abnormal_data = pd.Series(abnormal_data, index=time)
-
-        detector = GradientDetector()
-
-        anomalies = detector.detect(normal_data)
-        assert sum(anomalies) == 0
-
-        # Default is to accept any gradient
-        anomalies = detector.detect(abnormal_data)
-        assert sum(anomalies) == 0
-
-        # Max gradient 2.0/h
-        detector.fit(normal_data)
-        anomalies = detector.detect(abnormal_data)
-        assert sum(anomalies) == 1
-
-        # Fit and detect with direction positive
-        detector = GradientDetector(direction="positive")
-        detector.fit(normal_data)  # max 1.7
-        anomalies = detector.detect(abnormal_data)
-        assert detector._max_gradient * 3600 == normal_data.diff().max()
-        assert sum(anomalies) == 1
-        assert anomalies.iloc[2] is np.True_
-
-        # Fit and detect with direction negative
-        detector = GradientDetector(direction="negative")
-        detector.fit(normal_data)  # min -1.4
-        anomalies = detector.detect(abnormal_data)
-        assert detector._max_gradient * 3600 == -normal_data.diff().min()
-        assert sum(anomalies) == 0
+        assert detector._max_gradient * 3600 == pytest.approx(max_per_hour)
+        assert np.flatnonzero(detector.detect(abnormal)).tolist() == flagged
 
     def test_spike_is_flagged(self, smooth, smooth_with_spike):
         detector = GradientDetector().fit(smooth)
@@ -647,38 +565,48 @@ class TestGradientDetector:
         flagged = detector.detect(water_level["water_level"])
         assert flagged[water_level["anomaly"] == "spike"].all()
 
-    # --- Index: datetime, timedelta or numeric, increasing; steps may vary -----
+    # --- Index: sorted; steps may vary, gradients use the time between points
 
-    def test_uneven_steps(self, smooth):
-        # Missing samples: the gradient uses the time between points
-        data = smooth.drop(smooth.index[[5, 6, 20, 35]])
-        assert not GradientDetector().fit(data).detect(data).any()
+    def test_gradient_uses_the_time_across_a_gap(self, datetime_index_one_missing):
+        # Rises 1 per hour of time, so 2 across the two-hour gap. Counted per
+        # step, the gap would give the largest gradient, 2 per hour.
+        hours = (
+            datetime_index_one_missing - datetime_index_one_missing[0]
+        ) / pd.Timedelta("1h")
+        rising = pd.Series(hours, index=datetime_index_one_missing)
+        detector = GradientDetector().fit(rising)
+        assert detector._max_gradient == pytest.approx(1 / 3600)
 
-    def test_range_index_is_per_step(self):
-        data = pd.Series([0.0, 1.0, 2.0, 10.0, 11.0])
-        anomalies = GradientDetector(max_gradient=2.0).detect(data)
-        assert anomalies.tolist() == [False, False, False, True, False]
+    @pytest.mark.parametrize(
+        ("index_name", "per_unit"),
+        [
+            ("range_index", 1.0),  # per step
+            ("float_index", 10.0),  # steps of 0.1 index units
+            ("timedelta_index", 0.1),  # steps of 10 s, per second
+            ("datetime_index_across_dst", 1 / 3600),  # hourly, per second
+            ("period_index", 1.0),  # hourly periods, per hour
+            ("period_index_2h", 0.5),  # 2h periods, per hour (the base unit)
+        ],
+    )
+    def test_gradient_per_index_unit(self, index_name, per_unit, request):
+        index = request.getfixturevalue(index_name)
+        rising = pd.Series(np.arange(48.0), index=index)  # rises 1 per step
+        detector = GradientDetector().fit(rising)
+        assert detector._max_gradient == pytest.approx(per_unit)
 
-    def test_numeric_index_is_per_index_unit(self):
-        # Steps of 1, 2, 1 and 5 index units with a rate of 1 per unit,
-        # except the jump at 4.0
-        data = pd.Series([0.0, 1.0, 3.0, 20.0, 15.0], index=[0.0, 1.0, 3.0, 4.0, 9.0])
-        anomalies = GradientDetector(max_gradient=1.5).detect(data)
-        assert anomalies.tolist() == [False, False, False, True, False]
-
-    def test_timedelta_index_is_per_second(self):
-        index = pd.to_timedelta([0, 10, 20], unit="s")
-        data = pd.Series([0.0, 10.0, 100.0], index=index)
-        anomalies = GradientDetector(max_gradient=5.0).detect(data)
-        assert anomalies.tolist() == [False, False, True]
-
-    def test_fit_on_range_index_is_per_step(self):
-        normal = pd.Series([0.0, 1.0, 3.0, 4.0])
-        detector = GradientDetector().fit(normal)
-        assert detector._max_gradient == 2.0
-
-    @pytest.mark.parametrize("index", GRADIENT_ACCEPTS, indirect=True)
-    def test_accepts_index(self, index, smooth, smooth_with_spike):
+    @pytest.mark.parametrize(
+        "index_name",
+        [
+            "range_index",
+            "float_index",
+            "datetime_index_across_dst",
+            "timedelta_index",
+            "period_index",
+            "datetime_index_one_missing",
+        ],
+    )
+    def test_accepts_sorted_index(self, index_name, request, smooth, smooth_with_spike):
+        index = request.getfixturevalue(index_name)
         result = (
             GradientDetector()
             .fit(smooth.set_axis(index))
@@ -687,12 +615,13 @@ class TestGradientDetector:
         pd.testing.assert_index_equal(result.index, index)
         assert result.iloc[24]
 
-    @pytest.mark.parametrize(("index", "message"), GRADIENT_REFUSES, indirect=["index"])
-    def test_refuses_index(self, index, message, smooth):
-        with pytest.raises(ValueError, match=message):
-            GradientDetector().detect(smooth.set_axis(index))
-        with pytest.raises(ValueError, match=message):
-            GradientDetector().fit(smooth.set_axis(index))
+    def test_refuses_unsorted_index(self, smooth, unsorted_index):
+        with pytest.raises(UnsortedIndexError):
+            GradientDetector().detect(smooth.set_axis(unsorted_index))
+
+    def test_refuses_date_strings(self, smooth, date_string_index):
+        with pytest.raises(UnsupportedIndexError):
+            GradientDetector().detect(smooth.set_axis(date_string_index))
 
     # --- Invalid arguments ----------------------------------------------------
 

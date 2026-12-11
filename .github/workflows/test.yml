@@ -30,7 +30,13 @@ jobs:
         enable-cache: true
     - name: Install dependencies
       run: |
-        uv sync --group test --no-dev
+        uv sync --group test --group typecheck --no-dev
+    - name: Type check with ty
+      # Once is enough. Python 3.10 gets pandas 2, whose stubs disagree with
+      # pandas 3's on a few valid calls, so check against the newest pandas.
+      if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.14'
+      run: |
+        uv run ty check src tests
     - name: Test with pytest
       run: |
         uv run pytest --cov=tsod tests

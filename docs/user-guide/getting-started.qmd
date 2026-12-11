@@ -13,7 +13,7 @@ Sensors often provide faulty or missing observations. These anomalies must be de
 
 This package aims to provide examples and algorithms for detecting anomalies in time series data specifically tailored to DHI users and the water domain. It is simple to install and deploy operationally and is accessible to everyone (open-source).
 
-`tsod` is a library for time series data. The supported input formats are [](`pandas.Series`) and [](`pandas.DataFrame`) (single or multicolumn), and the output type always matches the input type.
+`tsod` is a library for time series data. The supported input formats are [](`pandas.Series`), [](`pandas.DataFrame`) (single or multicolumn) and 1-D [](`numpy.ndarray`), and the output type always matches the input type: an array returns an array of bools. An array has no index, so tsod treats its values as evenly spaced steps, like a Series with a `RangeIndex`. To run a counting detector on a Series whose index tsod does not support, pass its values only, e.g. `data.to_numpy()`.
 
 1. Get data in the form of a a [](`pandas.Series`) or [](`pandas.DataFrame`). 
 2. Select one or more detectors e.g. [](`~tsod.RangeDetector`) or [](`~tsod.ConstantValueDetector`)
@@ -40,6 +40,27 @@ data[anom] # get anomalous data
 ```{python}
 data[~anom]  # get normal data
 ```
+
+
+Index requirements
+------------------
+Every detector except `RangeDetector` needs a [](`pandas.DatetimeIndex`), [](`pandas.TimedeltaIndex`), [](`pandas.PeriodIndex`) or numeric index (such as the default `RangeIndex`); other indexes raise `UnsupportedIndexError`. Convert date strings first, e.g. with `data.set_axis(pd.to_datetime(data.index))`. `RangeDetector` looks at each value on its own and accepts any index.
+
+Detectors that compare neighbouring points also need a strictly increasing index. They raise `UnsortedIndexError` for an unsorted index or one holding NaN/NaT, and `DuplicateIndexError` when an index value occurs more than once. Combine repeated timestamps first, e.g. by averaging them:
+
+```python
+data = data.groupby(level=0).mean()
+```
+
+Only `RangeDetector` accepts data in any order and with duplicates.
+
+`DiffDetector`, `RollingStandardDeviationDetector` and `HampelDetector` count data points rather than time, so they require evenly spaced data: every step between index values must be exactly equal. Missing samples and clock jitter raise `UnevenSpacingError`; the steps of a float index may differ from the median step by up to 0.1 %, to absorb rounding. Resample such data to a fixed step first, which leaves NaN where samples are missing:
+
+```python
+data = data.resample("10min").mean()
+```
+
+`GradientDetector` and `ConstantGradientDetector` use the time between points, and `ConstantValueDetector` only compares neighbouring values, so all three accept uneven spacing.
 
 
 Saving and loading

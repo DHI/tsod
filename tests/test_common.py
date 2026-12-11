@@ -39,15 +39,6 @@ DETECTORS = {
 }
 
 
-@pytest.fixture
-def normal_with_nans_and_spike(smooth):
-    """`smooth` with NaN and a spike, so results contain True values."""
-    data = smooth.copy()
-    data.iloc[[3, 10, 11, 30]] = np.nan
-    data.iloc[24] += 50.0
-    return data
-
-
 @pytest.mark.parametrize("n", [48, 1])
 @pytest.mark.parametrize("name", DETECTORS)
 def test_detect_returns_bool_series_like_input(name, n, normal_with_nans_and_spike):
