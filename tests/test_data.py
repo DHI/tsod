@@ -69,9 +69,8 @@ def test_integer_index_spanning_the_int64_range_is_sorted():
     assert isinstance(categorize(frame(index)), SortedData)
 
 
-def test_missing_sample_is_uneven():
-    index = pd.Index([0.0, 1.0, 2.0, 4.0, 5.0])
-    assert type(categorize(frame(index))) is SortedData
+def test_missing_sample_is_uneven(datetime_index_one_missing):
+    assert type(categorize(frame(datetime_index_one_missing))) is SortedData
 
 
 @pytest.mark.parametrize("jitter", ["1ns", "-1ns", "1s"])
@@ -158,21 +157,28 @@ def test_missing_period_is_uneven():
     assert type(categorize(frame(index))) is SortedData
 
 
+def test_unsorted_index_is_not_sorted(unsorted_index):
+    assert type(categorize(frame(unsorted_index))) is IndexedData
+
+
 def test_unsorted_periods_are_not_sorted():
     index = pd.period_range("2020", periods=3, freq="h")[::-1]
     assert type(categorize(frame(index))) is IndexedData
 
 
+def test_date_strings_are_series_data(date_string_index):
+    assert type(categorize(frame(date_string_index))) is SeriesData
+
+
 @pytest.mark.parametrize(
     "index",
     [
-        pd.Index(["2020-01-01", "2020-01-02"]),
         pd.Index([True, False]),
         pd.MultiIndex.from_tuples([("a", 1), ("a", 2)]),
         pd.CategoricalIndex(["a", "b"]),
         pd.interval_range(0, 2),
     ],
-    ids=["strings", "bool", "multiindex", "categorical", "interval"],
+    ids=["bool", "multiindex", "categorical", "interval"],
 )
 def test_other_index_types_are_series_data(index):
     assert type(categorize(frame(index))) is SeriesData
