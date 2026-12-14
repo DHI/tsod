@@ -90,28 +90,21 @@ def test_calendar_months_are_uneven():
     [
         pd.Index(np.arange(0, 10, 0.1)),
         pd.Index(np.linspace(0, 1, 101)),
-        pd.Index(1e6 + np.arange(0, 10, 0.1)),
+        pd.Index(np.round(np.arange(0, 10, 0.1), 1)),
     ],
-    ids=["arange", "linspace", "large-offset"],
+    ids=["arange", "linspace", "rounded"],
 )
-def test_float_rounding_in_the_index_is_even(index):
+def test_float_steps_that_are_not_binary_fractions_are_uneven(index):
+    assert type(categorize(frame(index))) is SortedData
+
+
+def test_float_steps_that_are_binary_fractions_are_even():
+    index = pd.Index(1e6 + np.arange(0, 10, 0.25))
     assert type(categorize(frame(index))) is EvenlySpacedData
 
 
-def test_float_jitter_within_tolerance_is_even():
-    index = pd.Index([0.0, 1.0, 2.0009, 3.0, 4.0])
-    assert type(categorize(frame(index))) is EvenlySpacedData
-
-
-def test_float_jitter_in_the_first_step_is_even():
-    # Steps 1.0009 and 0.9991 are each within 0.1 % of the median step (1.0),
-    # though 0.18 % apart from each other.
-    index = pd.Index([0.0, 1.0009, 2.0, 3.0, 4.0])
-    assert type(categorize(frame(index))) is EvenlySpacedData
-
-
-def test_float_jitter_beyond_tolerance_is_uneven():
-    index = pd.Index([0.0, 1.0, 2.0011, 3.0, 4.0])
+def test_any_jitter_in_a_float_index_is_uneven():
+    index = pd.Index([0.0, 1.0, 2.0 + 1e-9, 3.0, 4.0])
     assert type(categorize(frame(index))) is SortedData
 
 

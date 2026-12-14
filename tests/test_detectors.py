@@ -581,7 +581,7 @@ class TestGradientDetector:
         ("index_name", "per_unit"),
         [
             ("range_index", 1.0),  # per step
-            ("float_index", 10.0),  # steps of 0.1 index units
+            ("float_index", 2.0),  # steps of 0.5 index units
             ("timedelta_index", 0.1),  # steps of 10 s, per second
             ("datetime_index_across_dst", 1 / 3600),  # hourly, per second
             ("period_index", 1.0),  # hourly periods, per hour

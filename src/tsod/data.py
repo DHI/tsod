@@ -21,17 +21,6 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-FLOAT_TOLERANCE = 1e-3
-"""Relative tolerance for the steps of a float index to count as equal.
-
-Each step of a float index may differ from the median step by this fraction of
-the median step. The median, unlike the first step, is not thrown off by one
-jittered or missing sample. The tolerance absorbs float rounding (``np.arange(0, 10, 0.1)`` has steps
-that differ in the last digits) and still catches a missing sample, which
-doubles a step. Datetime, timedelta, period and integer indexes have to
-match exactly. A period index steps in whole periods, so monthly periods are
-evenly spaced although calendar months differ in length."""
-
 
 def _is_time_index(index: pd.Index) -> bool:
     return isinstance(index, (pd.DatetimeIndex, pd.TimedeltaIndex, pd.PeriodIndex))
@@ -83,12 +72,12 @@ class SeriesData:
         return bool(np.all(values[1:] > values[:-1]))
 
     def _is_evenly_spaced(self) -> bool:
-        """Whether every step of the index is equal.
+        """Whether every step of the index is exactly equal.
 
-        Call only on sorted data, so every step is positive. Steps of a float
-        index may differ from the median step by `FLOAT_TOLERANCE`. Datetime,
-        timedelta, period and integer steps are compared as integers, never
-        converted to float, so they stay exact above 2**53.
+        Datetime, timedelta, period and integer steps are compared as
+        integers, never converted to float, so they stay exact above 2**53.
+        Float steps are compared exactly too, so a step that is not a binary
+        fraction (0.1 but not 0.5) never counts as evenly spaced.
         """
         index = self.frame.index
         if len(index) < 2:
@@ -98,9 +87,6 @@ class SeriesData:
         else:
             values = index.to_numpy()
         steps = np.diff(values)
-        if index.dtype.kind == "f":
-            median = np.median(steps)
-            return bool(np.all(np.abs(steps - median) <= FLOAT_TOLERANCE * median))
         return bool(np.all(steps == steps[0]))
 
 
@@ -113,7 +99,7 @@ class SortedData(IndexedData):
 
 
 class EvenlySpacedData(SortedData):
-    """Sorted data whose index steps are all equal (see `FLOAT_TOLERANCE`)."""
+    """Sorted data whose index steps are all exactly equal."""
 
 
 def categorize(frame: pd.DataFrame) -> SeriesData:

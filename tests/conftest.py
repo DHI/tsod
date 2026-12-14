@@ -113,7 +113,8 @@ def range_index():
 
 @pytest.fixture
 def float_index():
-    return pd.Index(np.arange(48) * 0.1)
+    """Steps of 0.5, a binary fraction, so every step is exactly equal."""
+    return pd.Index(np.arange(48) * 0.5)
 
 
 @pytest.fixture
