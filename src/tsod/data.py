@@ -65,7 +65,7 @@ class SeriesData:
         if index.hasnans:
             return False
         if isinstance(index, (pd.DatetimeIndex, pd.TimedeltaIndex, pd.PeriodIndex)):
-            values = index.asi8
+            values = index.astype("int64").to_numpy()
         else:
             values = index.to_numpy()
         # Compare neighbours rather than np.diff, which can overflow integers.
@@ -83,7 +83,7 @@ class SeriesData:
         if len(index) < 2:
             return True
         if isinstance(index, (pd.DatetimeIndex, pd.TimedeltaIndex, pd.PeriodIndex)):
-            values = index.asi8
+            values = index.astype("int64").to_numpy()
         else:
             values = index.to_numpy()
         steps = np.diff(values)

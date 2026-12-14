@@ -31,7 +31,11 @@ def _gradient(data: SeriesData, periods: int = 1) -> pd.DataFrame:
         dt = index.to_series().diff(periods).dt.total_seconds()
     elif isinstance(index, pd.PeriodIndex):
         # Ordinals count the frequency's base unit: hours for "2h" periods.
-        dt = pd.Series(index.asi8, index=index).diff(periods).astype(float)
+        dt = (
+            pd.Series(index.astype("int64").to_numpy(), index=index)
+            .diff(periods)
+            .astype(float)
+        )
     else:  # numeric, guaranteed by SortedData
         dt = index.to_series().diff(periods).astype(float)
 
