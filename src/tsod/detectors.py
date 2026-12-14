@@ -7,6 +7,25 @@ import numpy as np
 from .base import Detector
 
 
+def _check_learned(
+    detector: Detector, values: pd.Series, data: pd.Series, n: int, name: str
+) -> None:
+    """Raise ValueError if fit() found no values to learn `name` from.
+
+    `values` are the values the threshold is learned from (differences,
+    gradients, rolling standard deviations, ...): NaN where they cannot be
+    computed. `n` is the number of consecutive non-NaN points one value needs.
+    """
+    if values.notna().to_numpy().any():
+        return
+    needs = "1 non-NaN value" if n == 1 else f"{n} consecutive non-NaN values"
+    points = "point" if len(data) == 1 else "points"
+    raise ValueError(
+        f"{type(detector).__name__}.fit() needs at least {needs} to learn {name}; "
+        f"got {len(data)} {points}, {data.notna().sum()} non-NaN."
+    )
+
+
 def _gradient(data: pd.DataFrame, periods: int = 1) -> pd.DataFrame:
     """Rate of change per unit of the index.
 
@@ -148,6 +167,7 @@ class RangeDetector(Detector):
             self._quantiles = quantiles
 
     def _fit(self, data: pd.Series):
+        _check_learned(self, data, data, 1, "min and max")
         quantiles = np.nanquantile(data, self._quantiles)
         self._min = quantiles.min()
         self._max = quantiles.max()
@@ -200,6 +220,7 @@ class DiffDetector(Detector):
 
     def _fit(self, data):
         data_diffs = data.diff()
+        _check_learned(self, data_diffs, data, 2, "max_diff")
 
         if self._direction == "positive":
             filtered_diffs = data_diffs[data_diffs >= 0]
@@ -249,7 +270,9 @@ class RollingStandardDeviationDetector(Detector):
         self._center: bool = center
 
     def _fit(self, data: pd.Series):
-        self._max_std = data.rolling(self._window_size).std().max()
+        stds = data.rolling(self._window_size).std()
+        _check_learned(self, stds, data, self._window_size, "max_std")
+        self._max_std = stds.max()
 
         return self
 
@@ -401,6 +424,7 @@ class GradientDetector(Detector):
     def _fit(self, data: pd.Series):
         """Set max gradient based on data."""
         gradients = _gradient(data.to_frame())
+        _check_learned(self, gradients.iloc[:, 0], data, 2, "max_gradient")
 
         # Filter based on direction
         if self._direction == "positive":
