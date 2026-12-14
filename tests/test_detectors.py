@@ -225,7 +225,20 @@ class TestDiffDetector:
         flagged = detector.detect(water_level["water_level"])
         assert flagged[water_level["anomaly"] == "spike"].all()
 
-    # --- Index: evenly spaced only, the detector counts points ----------------
+    def test_jump_is_per_sample_whatever_the_time_between(self):
+        index = pd.to_datetime(
+            [
+                "2020-01-01 00:00",
+                "2020-01-01 00:10",
+                "2020-01-02 00:00",
+                "2020-01-02 00:10",
+            ]
+        )
+        data = pd.Series([0.0, 0.1, 5.0, 5.1], index=index)  # jumps across a day
+        result = DiffDetector(max_diff=1.0).detect(data)
+        assert result.tolist() == [False, False, True, False]
+
+    # --- Index: sorted; steps may vary, the detector compares neighbours -----
 
     @pytest.mark.parametrize(
         "index_name",
@@ -235,11 +248,10 @@ class TestDiffDetector:
             "datetime_index_across_dst",
             "timedelta_index",
             "period_index",
+            "datetime_index_one_missing",
         ],
     )
-    def test_accepts_evenly_spaced_index(
-        self, index_name, request, smooth, smooth_with_spike
-    ):
+    def test_accepts_sorted_index(self, index_name, request, smooth, smooth_with_spike):
         index = request.getfixturevalue(index_name)
         expected = DiffDetector().fit(smooth).detect(smooth_with_spike)
         assert expected.iloc[24]  # the spike is flagged on the hourly index
@@ -251,10 +263,6 @@ class TestDiffDetector:
         )
         pd.testing.assert_index_equal(result.index, index)
         assert result.tolist() == expected.tolist()
-
-    def test_refuses_missing_timestamp(self, smooth, datetime_index_one_missing):
-        with pytest.raises(UnevenSpacingError, match=r"most common step \(1h\)"):
-            DiffDetector().detect(smooth.set_axis(datetime_index_one_missing))
 
     def test_refuses_unsorted_index(self, smooth, unsorted_index):
         with pytest.raises(UnsortedIndexError):

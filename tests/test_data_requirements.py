@@ -25,11 +25,11 @@ from tsod.data import EvenlySpacedData, IndexedData, SeriesData
 
 
 EVEN_SPACING = [
-    DiffDetector(),
     RollingStandardDeviationDetector(window_size=3),
     HampelDetector(window_size=2),
 ]
 ANY_SPACING = [
+    DiffDetector(),
     GradientDetector(),
     ConstantGradientDetector(),
     ConstantValueDetector(),
@@ -57,7 +57,7 @@ def test_uneven_spacing_error_reports_the_steps(smooth, datetime_index_one_missi
             r"Make the steps equal first, e\.g\. with resample\(\) or reindex\(\)\.$"
         ),
     ):
-        DiffDetector().detect(smooth.set_axis(datetime_index_one_missing))
+        HampelDetector().detect(smooth.set_axis(datetime_index_one_missing))
 
 
 def test_uneven_spacing_error_counts_every_step_that_differs():
@@ -67,7 +67,7 @@ def test_uneven_spacing_error_counts_every_step_that_differs():
         match=r"2 of 4 index steps differ from the most common step \(10\)\. "
         r"The first is between 10 and 21\.",
     ):
-        DiffDetector().detect(data)
+        HampelDetector().detect(data)
 
 
 def test_uneven_spacing_error_takes_the_smaller_step_on_a_tie():
@@ -76,7 +76,7 @@ def test_uneven_spacing_error_takes_the_smaller_step_on_a_tie():
         UnevenSpacingError,
         match=r"most common step \(10\)\. The first is between 20 and 40\.",
     ):
-        DiffDetector().detect(data)
+        HampelDetector().detect(data)
 
 
 def test_uneven_spacing_error_gives_the_time_that_passes_across_dst():
@@ -86,7 +86,7 @@ def test_uneven_spacing_error_gives_the_time_that_passes_across_dst():
         match=r"most common step \(1D\)\. The first is between "
         r"2024-03-31 00:00:00\+01:00 and 2024-04-01 00:00:00\+02:00\.",
     ):
-        DiffDetector().detect(pd.Series(np.arange(4.0), index=index))
+        HampelDetector().detect(pd.Series(np.arange(4.0), index=index))
 
 
 def test_resampled_data_is_accepted(smooth, datetime_index_one_missing):
@@ -166,7 +166,7 @@ def test_unsupported_index_error_suggests_a_range_index_for_counting_detectors(
 ):
     data = smooth.set_axis(date_string_index)
     with pytest.raises(UnsupportedIndexError, match=r"data\.reset_index\(drop=True\)"):
-        DiffDetector().detect(data)
+        HampelDetector().detect(data)
     with pytest.raises(UnsupportedIndexError) as error:
         GradientDetector().detect(data)
     assert "reset_index" not in str(error.value)
@@ -186,18 +186,18 @@ def test_range_detector_accepts_any_index(detector, smooth, date_string_index):
 def test_combined_detector_with_a_counting_detector_refuses_string_index(
     smooth, date_string_index
 ):
-    combined = CombinedDetector([RangeDetector(), DiffDetector()])
-    with pytest.raises(UnsupportedIndexError, match="DiffDetector"):
+    combined = CombinedDetector([RangeDetector(), HampelDetector()])
+    with pytest.raises(UnsupportedIndexError, match="HampelDetector"):
         combined.detect(smooth.set_axis(date_string_index))
 
 
 def test_combined_detector_leaves_requirements_to_its_detectors(
     smooth, unsorted_index, datetime_index_one_missing
 ):
-    combined = CombinedDetector([RangeDetector(), DiffDetector()])
-    with pytest.raises(UnsortedIndexError, match="DiffDetector"):
+    combined = CombinedDetector([RangeDetector(), HampelDetector()])
+    with pytest.raises(UnsortedIndexError, match="HampelDetector"):
         combined.detect(smooth.set_axis(unsorted_index))
-    with pytest.raises(UnevenSpacingError, match="DiffDetector"):
+    with pytest.raises(UnevenSpacingError, match="HampelDetector"):
         combined.detect(smooth.set_axis(datetime_index_one_missing))
 
 
@@ -212,7 +212,7 @@ def test_fit_checks_requirements_too(detector, smooth, unsorted_index):
 
 
 @pytest.mark.parametrize(
-    "detector", [DiffDetector(), RollingStandardDeviationDetector()], ids=name
+    "detector", [RollingStandardDeviationDetector(), HampelDetector()], ids=name
 )
 def test_fit_raises_on_uneven_data(detector, smooth, datetime_index_one_missing):
     with pytest.raises(UnevenSpacingError):
@@ -306,7 +306,7 @@ def test_uneven_spacing_error_counts_period_steps_in_the_base_unit(
         match=r"most common step \(2h\)\. "
         r"The first is between 2020-01-02 14:00 and 2020-01-02 18:00\.",
     ):
-        DiffDetector().detect(data)
+        HampelDetector().detect(data)
 
 
 def test_uneven_spacing_error_on_monthly_periods():
@@ -315,4 +315,4 @@ def test_uneven_spacing_error_on_monthly_periods():
         UnevenSpacingError,
         match=r"most common step \(1M\)\. The first is between 2024-03 and 2024-05\.",
     ):
-        DiffDetector().detect(pd.Series(np.arange(5.0), index=index))
+        HampelDetector().detect(pd.Series(np.arange(5.0), index=index))

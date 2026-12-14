@@ -191,7 +191,13 @@ class RangeDetector(Detector):
 
 
 class DiffDetector(Detector):
-    """Detect sudden shifts in data, irrespective of time axis.
+    """Detect jumps: changes between consecutive samples larger than `max_diff`.
+
+    The change is per sample, whatever the time between the samples: use it
+    for jumps in the value itself, such as a sensor offset or a step in water
+    level. The steps between samples may vary, so it also suits data logged
+    only when the value changes. A change across a gap counts as one jump.
+    For a rate of change per unit of time, use `GradientDetector`.
 
     Parameters
     ----------
@@ -203,10 +209,11 @@ class DiffDetector(Detector):
 
     See Also
     --------
-    GradientDetector : Similar functionality but considers actual time between data points.
+    GradientDetector : Change per unit of time instead of per sample.
     """
 
-    requires = EvenlySpacedData
+    # Compares neighbouring values only, so the steps between them may vary.
+    requires = SortedData
 
     def __init__(self, max_diff: float = np.inf, direction: str = "both"):
         super().__init__()
