@@ -117,7 +117,7 @@ The library distinguishes between:
 
 1. **Range-based**: `RangeDetector` - detects values outside min/max thresholds or quantiles
 2. **Change-based**:
-   - `DiffDetector` - sudden shifts (ignores time axis)
+   - `DiffDetector` - jumps between consecutive samples (per sample, whatever the time between them)
    - `GradientDetector` - rate of change per second (DatetimeIndex), per base unit of the frequency (PeriodIndex) or per index unit (numeric index)
 3. **Pattern-based**:
    - `ConstantValueDetector` - stuck sensors
@@ -157,7 +157,7 @@ The library distinguishes between:
 
 ## Important Conventions
 
-- **Index types**: every detector except `RangeDetector` needs a DatetimeIndex, TimedeltaIndex, PeriodIndex or numeric index. The `requires` attribute shows what else a detector needs: `RangeDetector` accepts any index, any order and duplicates; Gradient, ConstantGradient and ConstantValue need sorted data; Diff, RollingStd and Hampel count points and need evenly spaced data
+- **Index types**: every detector except `RangeDetector` needs a DatetimeIndex, TimedeltaIndex, PeriodIndex or numeric index. The `requires` attribute shows what else a detector needs: `RangeDetector` accepts any index, any order and duplicates; Gradient, ConstantGradient, ConstantValue and Diff need sorted data; RollingStd and Hampel count points in a window and need evenly spaced data
 - **Return values**: `detect()` returns booleans of the input's type (Series or DataFrame), never modifies input
 - **Direction parameter**: Several detectors support `direction="both|positive|negative"` for asymmetric detection
 - **Window sizes**: Window-based detectors use integer window sizes (number of points, not time spans)

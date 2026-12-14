@@ -65,8 +65,8 @@ The class attribute `requires` declares what the detector needs. tsod checks the
 |---|---|---|---|
 | `SeriesData` | nothing: any index, any order | | looks at each value on its own and never reads the index (like `RangeDetector`) |
 | `IndexedData` (default) | datetime, timedelta, period or numeric index, any order | `UnsupportedIndexError` | reads the index values but not their order |
-| `SortedData` | as above, index strictly increasing: sorted, no duplicates, no NaN/NaT | `UnsortedIndexError`, `DuplicateIndexError` | compares neighbours, possibly using the time between them (like `GradientDetector` and `ConstantValueDetector`) |
-| `EvenlySpacedData` | as above, every index step exactly equal | `UnevenSpacingError` | counts points: `diff()`, `shift()`, integer `rolling()` windows (like `DiffDetector`) |
+| `SortedData` | as above, index strictly increasing: sorted, no duplicates, no NaN/NaT | `UnsortedIndexError`, `DuplicateIndexError` | compares neighbours, possibly using the time between them (like `DiffDetector`, `GradientDetector` and `ConstantValueDetector`) |
+| `EvenlySpacedData` | as above, every index step exactly equal | `UnevenSpacingError` | counts points in a window that must span a fixed time: integer `rolling()` windows (like `HampelDetector`) |
 
 The categories are nested, so evenly spaced data is also sorted data, sorted data is also `IndexedData`, and all data is `SeriesData`. Pick the most general category that keeps your detector correct: an `EvenlySpacedData` detector forces users with gappy logger data to resample first.
 

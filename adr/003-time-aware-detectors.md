@@ -14,7 +14,7 @@ Support both time-aware and time-agnostic detectors in the library.
 
 Time-agnostic detectors (e.g., `DiffDetector`) work with point-to-point differences using `data.diff()`: the time between measurements does not enter the calculation. Time-aware detectors (e.g., `GradientDetector`) calculate rates per unit time: per second for a `DatetimeIndex` or `TimedeltaIndex`, per base unit of the frequency for a `PeriodIndex`, and per index unit for a numeric index.
 
-*Amended by ADR-005*: time-agnostic detectors that count points (`DiffDetector`, `RollingStandardDeviationDetector`, `HampelDetector`) now require evenly spaced data, so that one step, or a window of N points, always spans the same time. They remain time-agnostic: a difference is still per step, not per unit of time.
+*Amended by ADR-005*: time-agnostic detectors with a window of N points (`RollingStandardDeviationDetector`, `HampelDetector`) now require evenly spaced data, so that the window always spans the same time. `DiffDetector` requires only sorted data: its difference is per sample, whatever the time between samples, which keeps it distinct from `GradientDetector`.
 
 ## Alternatives Considered
 

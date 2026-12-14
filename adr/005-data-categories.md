@@ -62,7 +62,8 @@ Even spacing is strict for every index type: all steps must be exactly equal. Da
 
 `ConstantValueDetector` requires `SortedData`, not `EvenlySpacedData` (agreed in the PR #102 review): its window is a number of neighbouring values that must be equal, and a stuck sensor repeats its value whatever the time between samples. Requiring even spacing would make users resample first, and the NaN that resampling leaves would break up constant runs.
 
+`DiffDetector` requires `SortedData` too (agreed in the PR #102 review). It finds jumps: the change from one sample to the next, whatever the time between them, as ADR-003 intended. On evenly spaced data it would only differ from `GradientDetector` by the unit of its threshold. Requiring even spacing would not make it handle gaps either: resampling leaves NaN in a gap, so a jump across it would never be flagged. Data logged only when the value changes is uneven by design, and a jump per sample is what matters there.
+
 **Open questions** (PR #102 review):
 
-- Should `DiffDetector` accept uneven data, as ADR-003's rationale suggests?
 - How should calendar frequencies be handled?
