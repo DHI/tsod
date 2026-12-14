@@ -23,13 +23,13 @@ SeriesData                    any index, any order
         └── EvenlySpacedData  every index step exactly equal
 ```
 
-Each detector declares the category it needs in the class attribute `requires` (default `IndexedData`). Only `RangeDetector` and `CombinedDetector` declare `SeriesData`: Range never reads the index, and Combined leaves the check to its detectors. The default is `IndexedData` rather than `SeriesData`, so a custom detector accepts an index of strings or other objects only when its author says so. The base class checks the category against `requires` and raises `UnsupportedIndexError`, `UnsortedIndexError`, `DuplicateIndexError` or `UnevenSpacingError`. `UnevenSpacingError` suggests resampling at the data's median step for a time index, reindexing for an integer index, and scaling a float index to whole numbers by its number of decimals.
+Each detector declares the category it needs in the class attribute `requires` (default `IndexedData`). Only `RangeDetector` and `CombinedDetector` declare `SeriesData`: Range never reads the index, and Combined leaves the check to its detectors. The default is `IndexedData` rather than `SeriesData`, so a custom detector accepts an index of strings or other objects only when its author says so. The base class checks the category against `requires` and raises `UnsupportedIndexError`, `UnsortedIndexError`, `DuplicateIndexError` or `UnevenSpacingError`. `UnevenSpacingError` reports facts only: how many steps differ from the most common step, that step, and the first pair of index values with another step. How to make the steps equal is left to the user guide.
 
 `_fit()` and `_detect()` always receive the category object, hinted as `data: SeriesData`, and read the pandas data from `data.frame` or `data.series`.
 
 `SortedData` excludes duplicate index values. Detectors that compare neighbours would otherwise divide by a zero time step or count a repeated timestamp as a step, so duplicates raise `DuplicateIndexError` up front, with a hint to combine them (`data.groupby(level=0).mean()`). `RangeDetector` looks at each value on its own and still accepts them.
 
-Even spacing is strict for every index type: all steps must be exactly equal. Datetime, timedelta, period and integer steps are compared as integers so they stay exact above 2**53. Float steps get no tolerance either, so a float index with step 0.1 is uneven. A tolerance would be a heuristic that differs from the time indexes, and the user can always make the index exact: the error message gives the call that scales a float index to whole numbers, as it gives the resample frequency for a time index.
+Even spacing is strict for every index type: all steps must be exactly equal. Datetime, timedelta, period and integer steps are compared as integers so they stay exact above 2**53. Float steps get no tolerance either, so a float index with step 0.1 is uneven. A tolerance would be a heuristic that differs from the time indexes, and the user can always make the index exact, e.g. by scaling it to whole numbers.
 
 ## Alternatives Considered
 
@@ -42,6 +42,8 @@ Even spacing is strict for every index type: all steps must be exactly equal. Da
 **Ignore the `incompatible-method-override` rule.** Hides real override bugs in tsod and does nothing for users' type checkers. Rejected.
 
 **Pass plain pandas to detectors without a category hint**, to keep custom detectors written for tsod 0.3 working. Rejected: it needs a second code path (a `pd.Series` for `_fit`, a `pd.DataFrame` for `_detect`), and a subclass calling `super()._detect(data)` breaks when parent and child get different types. We accepted breaking custom detectors and documented the migration instead (user guide, "Custom detectors").
+
+**Suggest the fix in `UnevenSpacingError`** (a resample at the median step for a time index, a reindex for an integer index, a scale to whole numbers for a float index). Implemented first. Rejected in the PR #102 review: the suggestion has to guess an aggregation (`.mean()` is wrong for rainfall, which must be summed), its integer reindex dropped values off the grid, and it gave resample calls that fail for monthly data and for daily data across a DST change. The guide explains the choices instead.
 
 **Warn instead of raising on uneven data.** Implemented first. Rejected because a warning still returns results whose windows do not span fixed times, and warnings are easy to miss in operational pipelines.
 
