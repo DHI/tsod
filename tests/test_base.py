@@ -118,28 +118,13 @@ def test_validate_turns_series_into_frame(alternating_sign):
 
 @pytest.mark.parametrize(
     "wrong",
-    [[1.0, 2.0, 3.0], {"value": [1.0, 2.0, 3.0]}],
-    ids=["list", "dict"],
+    [[1.0, 2.0, 3.0], {"value": [1.0, 2.0, 3.0]}, np.array([1.0, 2.0, 3.0])],
+    ids=["list", "dict", "array"],
 )
 @pytest.mark.parametrize("method", ["fit", "detect"])
 def test_wrong_input_type(wrong, method):
     with pytest.raises(WrongInputDataTypeError):
         getattr(Recorder(), method)(wrong)
-
-
-def test_detect_on_array_passes_a_range_index_and_returns_an_array():
-    values = np.array([-1.0, 2.0, -3.0, 4.0])
-    detector = Recorder()
-    result = detector.detect(values)
-    assert isinstance(detector.detected_on, EvenlySpacedData)
-    pd.testing.assert_index_equal(detector.detected_on.frame.index, pd.RangeIndex(4))
-    np.testing.assert_array_equal(result, values > 0)
-
-
-@pytest.mark.parametrize("method", ["fit", "detect"])
-def test_two_dimensional_array(method):
-    with pytest.raises(ValueError, match="1-D"):
-        getattr(Recorder(), method)(np.ones((3, 2)))
 
 
 @pytest.mark.parametrize("method", ["fit", "detect"])

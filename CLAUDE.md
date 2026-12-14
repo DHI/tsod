@@ -99,7 +99,7 @@ All anomaly detectors follow a scikit-learn-inspired API:
 1. **Base class**: `Detector` (abstract base class in `src/tsod/base.py`)
    - `fit(data)`: Train detector on "normal" data (optional for some detectors)
    - `detect(data)`: Returns pd.Series of booleans (True = anomaly)
-   - `validate(data)`: Ensures input is pd.Series, pd.DataFrame or a 1-D np.ndarray (which gets a RangeIndex, so it is `EvenlySpacedData`; `detect()` then returns a bool array)
+   - `validate(data)`: Ensures input is pd.Series or pd.DataFrame
    - `save(path)` / `load(path)`: Persistence using joblib
 
 2. **Concrete detectors** (in `src/tsod/detectors.py`):
@@ -148,7 +148,7 @@ The library distinguishes between:
 - `tests/test_common.py`: tests every detector must pass, on its own code (output type, Series vs DataFrame, fit/detect, NaN, save/load). Each test is `@pytest.mark.parametrize("name", DETECTORS)` on one small hourly series
 - `tests/test_detectors.py`: one class per detector in `src/tsod/detectors.py` (`TestRangeDetector`, ...), and `tests/test_hampel.py` (`TestHampelDetector`) for `src/tsod/hampel.py`. Each class has the sections: what the detector finds, index, invalid arguments. Written out explicitly, no shared groups
 - Index tests: `tests/conftest.py` has one fixture per index (`range_index`, `float_index`, `datetime_index_across_dst`, `timedelta_index`, `period_index`, `period_index_2h`, `datetime_index_one_missing`, `unsorted_index`, `date_string_index`; 48 points, for `smooth.set_axis(...)`). Each detector class has `test_accepts_<category>_index`, parametrized over the names of the index fixtures its `requires` accepts and reading each with `request.getfixturevalue`, and one `test_refuses_...` per kind of index it refuses (`test_refuses_missing_timestamp`, `test_refuses_unsorted_index`, `test_refuses_date_strings`), which takes the fixture as an argument. The details of each error (duplicates, NaN/NaT, messages) are tested once in `test_data_requirements.py`, and the categories of edge-case indexes in `test_data.py`
-- `tests/test_data.py`: `categorize()` and the data categories in `src/tsod/data.py`. `tests/test_data_requirements.py`: how detectors check data against `requires` (error types and messages, arrays, custom detectors)
+- `tests/test_data.py`: `categorize()` and the data categories in `src/tsod/data.py`. `tests/test_data_requirements.py`: how detectors check data against `requires` (error types and messages, custom detectors)
 - `tests/conftest.py`: all fixtures (`smooth`, `smooth_with_spike`, `water_level`, `alternating_sign`, `normal_with_nans_and_spike`, the `*_data_series` triples and the index fixtures); test files define none
 - Today's failures are marked `xfail(strict=True)`. After fixing one, remove the mark (the test then fails as XPASS)
 - **Adding a detector**: add it to `DETECTORS` in `test_common.py`, and add a `Test<Detector>` class to the test file that mirrors its module in `src/tsod`
@@ -158,6 +158,6 @@ The library distinguishes between:
 ## Important Conventions
 
 - **Index types**: every detector except `RangeDetector` needs a DatetimeIndex, TimedeltaIndex, PeriodIndex or numeric index. The `requires` attribute shows what else a detector needs: `RangeDetector` accepts any index, any order and duplicates; Gradient, ConstantGradient and ConstantValue need sorted data; Diff, RollingStd and Hampel count points and need evenly spaced data
-- **Return values**: `detect()` returns booleans of the input's type (Series, DataFrame or array), never modifies input
+- **Return values**: `detect()` returns booleans of the input's type (Series or DataFrame), never modifies input
 - **Direction parameter**: Several detectors support `direction="both|positive|negative"` for asymmetric detection
 - **Window sizes**: Window-based detectors use integer window sizes (number of points, not time spans)

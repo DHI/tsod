@@ -175,15 +175,15 @@ def test_unsupported_index_error_suggests_converting_date_strings(
         GradientDetector().detect(smooth.set_axis(date_string_index))
 
 
-def test_unsupported_index_error_suggests_values_only_for_counting_detectors(
+def test_unsupported_index_error_suggests_a_range_index_for_counting_detectors(
     smooth, date_string_index
 ):
     data = smooth.set_axis(date_string_index)
-    with pytest.raises(UnsupportedIndexError, match=r"data\.to_numpy\(\)"):
+    with pytest.raises(UnsupportedIndexError, match=r"data\.reset_index\(drop=True\)"):
         DiffDetector().detect(data)
     with pytest.raises(UnsupportedIndexError) as error:
         GradientDetector().detect(data)
-    assert "to_numpy" not in str(error.value)
+    assert "reset_index" not in str(error.value)
 
 
 @pytest.mark.parametrize(
@@ -315,42 +315,3 @@ def test_uneven_period_index_suggests_resampling_at_the_period(smooth, period_in
     data = smooth.iloc[1:].set_axis(period_index.delete(20))
     with pytest.raises(UnevenSpacingError, match=r'data\.resample\("h"\)'):
         DiffDetector().detect(data)
-
-
-array = np.array([0.0, 0.1, 5.0, 0.2, 0.1, 0.3])
-
-
-@pytest.mark.parametrize(
-    "detector",
-    [
-        RangeDetector(max_value=1.0),
-        DiffDetector(max_diff=1.0),
-        RollingStandardDeviationDetector(window_size=3),
-        ConstantValueDetector(),
-        HampelDetector(window_size=2),
-        GradientDetector(max_gradient=1.0),  # per step
-        ConstantGradientDetector(),
-        CombinedDetector([RangeDetector(max_value=1.0), DiffDetector(max_diff=1.0)]),
-    ],
-    ids=name,
-)
-def test_array_gives_the_same_result_as_a_series_with_a_range_index(detector):
-    result = detector.detect(array)
-    assert isinstance(result, np.ndarray)
-    assert result.dtype == bool
-    expected = detector.detect(pd.Series(array)).to_numpy()
-    np.testing.assert_array_equal(result, expected)
-
-
-def test_fit_accepts_an_array():
-    fitted_on_array = RangeDetector().fit(array[[0, 1, 3]])
-    fitted_on_series = RangeDetector().fit(pd.Series(array[[0, 1, 3]]))
-    np.testing.assert_array_equal(
-        fitted_on_array.detect(array), fitted_on_series.detect(array)
-    )
-    assert fitted_on_array.detect(array).any()
-
-
-def test_two_dimensional_array_raises():
-    with pytest.raises(ValueError, match="1-D"):
-        RangeDetector().detect(array.reshape(2, 3))

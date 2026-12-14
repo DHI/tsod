@@ -132,15 +132,14 @@ class Detector(ABC):
     requires: ClassVar[type[SeriesData]] = IndexedData
     """The data category `_fit()` and `_detect()` need."""
 
-    def fit(self, data: Union[pd.Series, pd.DataFrame, np.ndarray]) -> Self:
+    def fit(self, data: Union[pd.Series, pd.DataFrame]) -> Self:
         """Set detector parameters based on data.
 
         Parameters
         ----------
-        data: pd.Series, pd.DataFrame or 1-D np.ndarray
+        data: pd.Series or pd.DataFrame
             Normal (non-anomalous) time series data for training.
-            If DataFrame, must contain exactly one column. An array counts as
-            evenly spaced steps, like a Series with a RangeIndex.
+            If DataFrame, must contain exactly one column.
         Returns
         -------
         Self
@@ -165,32 +164,27 @@ class Detector(ABC):
     @overload
     def detect(self, data: pd.DataFrame) -> pd.DataFrame: ...
 
-    @overload
-    def detect(self, data: np.ndarray) -> np.ndarray: ...
-
     def detect(
-        self, data: Union[pd.Series, pd.DataFrame, np.ndarray]
-    ) -> Union[pd.Series, pd.DataFrame, np.ndarray]:
+        self, data: Union[pd.Series, pd.DataFrame]
+    ) -> Union[pd.Series, pd.DataFrame]:
         """Detect anomalies
 
         Parameters
         ----------
-        data: pd.Series, pd.DataFrame or 1-D np.ndarray
-            Time series data with possible anomalies. An array counts as
-            evenly spaced steps, like a Series with a RangeIndex.
+        data: pd.Series or pd.DataFrame
+            Time series data with possible anomalies
 
         Returns
         -------
-        pd.Series, pd.DataFrame or np.ndarray
+        pd.Series or pd.DataFrame
             Bools of the same type and shape as `data`, True == anomaly.
         """
+        series_as_input = isinstance(data, pd.Series)
         data_as_dataframe = self.validate(data)
 
         pred = self._detect(self._prepare(data_as_dataframe))
 
-        if isinstance(data, np.ndarray):
-            return pred.iloc[:, 0].to_numpy(dtype=bool)
-        if isinstance(data, pd.Series):
+        if series_as_input:
             return pred.iloc[:, 0]
 
         return pred
@@ -200,15 +194,13 @@ class Detector(ABC):
         """Detect anomalies"""
         pass
 
-    def validate(
-        self, data: Union[pd.Series, pd.DataFrame, np.ndarray]
-    ) -> pd.DataFrame:
+    def validate(self, data: Union[pd.Series, pd.DataFrame]) -> pd.DataFrame:
         """Check that input data is in correct format and possibly adjust.
 
         Parameters
         ----------
-        data : pd.Series, pd.DataFrame or 1-D np.ndarray
-            Input data to validate. An array gets a RangeIndex.
+        data : pd.Series or pd.DataFrame
+            Input data to validate.
 
         Returns
         -------
@@ -218,19 +210,10 @@ class Detector(ABC):
         Raises
         ------
         WrongInputDataTypeError
-            If data is not a pd.Series, pd.DataFrame or np.ndarray.
-        ValueError
-            If data is an array with more than one dimension.
+            If data is not a pd.Series or pd.DataFrame.
         """
         # Check type
-        if isinstance(data, np.ndarray):
-            if data.ndim != 1:
-                raise ValueError(
-                    f"Input array must be 1-D, got {data.ndim} dimensions. "
-                    "Pass a pd.DataFrame for several columns."
-                )
-            df = pd.Series(data).to_frame()
-        elif isinstance(data, pd.Series):
+        if isinstance(data, pd.Series):
             df = data.to_frame()
         elif isinstance(data, pd.DataFrame):
             df = data
@@ -268,8 +251,8 @@ class Detector(ABC):
         )
         if issubclass(self.requires, EvenlySpacedData):
             message += (
-                " To treat the rows as evenly spaced steps, pass the values "
-                "only, e.g. data.to_numpy()."
+                " To treat the rows as evenly spaced steps, replace the index "
+                "with a RangeIndex, e.g. data.reset_index(drop=True)."
             )
         return UnsupportedIndexError(message)
 
