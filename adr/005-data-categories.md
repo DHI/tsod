@@ -10,7 +10,7 @@ Detectors silently assumed things about the index of their input. `DiffDetector`
 
 We wanted each detector to state what data it needs, and the library to check that once, in one place, before the detector runs.
 
-This decision amends the consequences of [ADR-003](003-time-aware-detectors.md): time-agnostic detectors no longer accept any index. ADR-003's split between time-aware and time-agnostic detectors stands.
+This decision amends [ADR-003](003-time-aware-detectors.md): time-agnostic detectors no longer accept any index, and the point-counting ones require evenly spaced data. ADR-003's split between time-aware and time-agnostic detectors stands.
 
 ## Decision
 
