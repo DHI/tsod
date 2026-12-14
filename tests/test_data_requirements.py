@@ -55,9 +55,51 @@ def test_uneven_spacing_error_suggests_resampling_at_the_median_step(
         DiffDetector().detect(smooth.set_axis(datetime_index_one_missing))
 
 
-def test_uneven_spacing_error_on_numeric_index_suggests_interpolating():
+def test_uneven_spacing_error_on_integer_index_suggests_reindexing():
+    data = pd.Series(np.arange(4.0), index=[0, 10, 20, 40])
+    with pytest.raises(
+        UnevenSpacingError, match=r"data\.reindex\(range\(0, 50, 10\)\)"
+    ):
+        DiffDetector().detect(data)
+
+
+def test_uneven_spacing_error_on_float_index_suggests_scaling_by_its_decimals():
+    data = pd.Series(np.arange(20.0), index=np.arange(20) * 0.1)
+    with pytest.raises(
+        UnevenSpacingError,
+        match=r"1 decimal, .*data\.set_axis\(np\.round\(data\.index \* 1e1\)\.astype\(int\)\)\.$",
+    ):
+        DiffDetector().detect(data)
+
+
+def test_float_index_scaled_as_suggested_is_accepted():
+    data = pd.Series(np.arange(20.0), index=np.arange(20) * 0.01)
+    with pytest.raises(UnevenSpacingError, match="2 decimals"):
+        DiffDetector().detect(data)
+    DiffDetector().detect(data.set_axis(np.round(data.index * 1e2).astype(int)))
+
+
+def test_uneven_spacing_error_on_float_index_with_a_gap_suggests_reindexing():
+    data = pd.Series(np.arange(4.0), index=[0.0, 0.1, 0.2, 0.4])
+    with pytest.raises(
+        UnevenSpacingError,
+        match=r"then fill the missing steps with \.reindex\(range\(0, 5, 1\)\)",
+    ):
+        DiffDetector().detect(data)
+
+
+def test_uneven_spacing_error_on_whole_float_index_suggests_integers():
     data = pd.Series(np.arange(4.0), index=[0.0, 1.0, 2.0, 4.0])
-    with pytest.raises(UnevenSpacingError, match="interpolating"):
+    with pytest.raises(
+        UnevenSpacingError,
+        match=r"whole numbers, .*data\.set_axis\(np\.round\(data\.index\)\.astype\(int\)\)",
+    ):
+        DiffDetector().detect(data)
+
+
+def test_uneven_spacing_error_on_float_index_without_decimals_suggests_whole_numbers():
+    data = pd.Series(np.arange(20.0), index=np.arange(20) * np.pi)
+    with pytest.raises(UnevenSpacingError, match="evenly spaced whole numbers"):
         DiffDetector().detect(data)
 
 
