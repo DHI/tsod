@@ -48,59 +48,45 @@ def test_point_counting_detectors_raise_on_uneven_data(
         detector.detect(smooth.set_axis(datetime_index_one_missing))
 
 
-def test_uneven_spacing_error_suggests_resampling_at_the_median_step(
-    smooth, datetime_index_one_missing
-):
-    with pytest.raises(UnevenSpacingError, match=r'data\.resample\("h"\)'):
+def test_uneven_spacing_error_reports_the_steps(smooth, datetime_index_one_missing):
+    with pytest.raises(
+        UnevenSpacingError,
+        match=(
+            r"but 1 of 47 index steps differs from the most common step \(1h\)\. "
+            r"The first is between 2020-01-01 19:00:00 and 2020-01-01 21:00:00\. "
+            r"Make the steps equal first, e\.g\. with resample\(\) or reindex\(\)\.$"
+        ),
+    ):
         DiffDetector().detect(smooth.set_axis(datetime_index_one_missing))
 
 
-def test_uneven_spacing_error_on_integer_index_suggests_reindexing():
-    data = pd.Series(np.arange(4.0), index=[0, 10, 20, 40])
-    with pytest.raises(
-        UnevenSpacingError, match=r"data\.reindex\(range\(0, 50, 10\)\)"
-    ):
-        DiffDetector().detect(data)
-
-
-def test_uneven_spacing_error_on_float_index_suggests_scaling_by_its_decimals():
-    data = pd.Series(np.arange(20.0), index=np.arange(20) * 0.1)
+def test_uneven_spacing_error_counts_every_step_that_differs():
+    data = pd.Series(np.arange(5.0), index=[0, 10, 21, 30, 40])
     with pytest.raises(
         UnevenSpacingError,
-        match=r"1 decimal, .*data\.set_axis\(np\.round\(data\.index \* 1e1\)\.astype\(int\)\)\.$",
+        match=r"2 of 4 index steps differ from the most common step \(10\)\. "
+        r"The first is between 10 and 21\.",
     ):
         DiffDetector().detect(data)
 
 
-def test_float_index_scaled_as_suggested_is_accepted():
-    data = pd.Series(np.arange(20.0), index=np.arange(20) * 0.01)
-    with pytest.raises(UnevenSpacingError, match="2 decimals"):
-        DiffDetector().detect(data)
-    DiffDetector().detect(data.set_axis(np.round(data.index * 1e2).astype(int)))
-
-
-def test_uneven_spacing_error_on_float_index_with_a_gap_suggests_reindexing():
-    data = pd.Series(np.arange(4.0), index=[0.0, 0.1, 0.2, 0.4])
+def test_uneven_spacing_error_takes_the_smaller_step_on_a_tie():
+    data = pd.Series(np.arange(5.0), index=[0, 10, 20, 40, 60])
     with pytest.raises(
         UnevenSpacingError,
-        match=r"then fill the missing steps with \.reindex\(range\(0, 5, 1\)\)",
+        match=r"most common step \(10\)\. The first is between 20 and 40\.",
     ):
         DiffDetector().detect(data)
 
 
-def test_uneven_spacing_error_on_whole_float_index_suggests_integers():
-    data = pd.Series(np.arange(4.0), index=[0.0, 1.0, 2.0, 4.0])
+def test_uneven_spacing_error_gives_the_time_that_passes_across_dst():
+    index = pd.date_range("2024-03-29", periods=4, freq="D", tz="Europe/Copenhagen")
     with pytest.raises(
         UnevenSpacingError,
-        match=r"whole numbers, .*data\.set_axis\(np\.round\(data\.index\)\.astype\(int\)\)",
+        match=r"most common step \(1D\)\. The first is between "
+        r"2024-03-31 00:00:00\+01:00 and 2024-04-01 00:00:00\+02:00\.",
     ):
-        DiffDetector().detect(data)
-
-
-def test_uneven_spacing_error_on_float_index_without_decimals_suggests_whole_numbers():
-    data = pd.Series(np.arange(20.0), index=np.arange(20) * np.pi)
-    with pytest.raises(UnevenSpacingError, match="evenly spaced whole numbers"):
-        DiffDetector().detect(data)
+        DiffDetector().detect(pd.Series(np.arange(4.0), index=index))
 
 
 def test_resampled_data_is_accepted(smooth, datetime_index_one_missing):
@@ -311,7 +297,22 @@ def test_range_detector_accepts_period_index(smooth, period_index):
     pd.testing.assert_series_equal(result, data > 1.0)
 
 
-def test_uneven_period_index_suggests_resampling_at_the_period(smooth, period_index):
-    data = smooth.iloc[1:].set_axis(period_index.delete(20))
-    with pytest.raises(UnevenSpacingError, match=r'data\.resample\("h"\)'):
+def test_uneven_spacing_error_counts_period_steps_in_the_base_unit(
+    smooth, period_index_2h
+):
+    data = smooth.iloc[1:].set_axis(period_index_2h.delete(20))
+    with pytest.raises(
+        UnevenSpacingError,
+        match=r"most common step \(2h\)\. "
+        r"The first is between 2020-01-02 14:00 and 2020-01-02 18:00\.",
+    ):
         DiffDetector().detect(data)
+
+
+def test_uneven_spacing_error_on_monthly_periods():
+    index = pd.period_range("2024-01", periods=6, freq="M").delete(3)
+    with pytest.raises(
+        UnevenSpacingError,
+        match=r"most common step \(1M\)\. The first is between 2024-03 and 2024-05\.",
+    ):
+        DiffDetector().detect(pd.Series(np.arange(5.0), index=index))

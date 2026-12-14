@@ -35,80 +35,52 @@ def load(path: Union[str, Path]):
     return joblib.load(path)
 
 
-MAX_DECIMALS = 9
-"""Most decimals `_decimals()` tries when it looks for the decimals of a float index."""
+_TIME_UNITS = (
+    ("D", 86_400 * 10**9),
+    ("h", 3_600 * 10**9),
+    ("min", 60 * 10**9),
+    ("s", 10**9),
+    ("ms", 10**6),
+    ("us", 10**3),
+    ("ns", 1),
+)
+"""Units to name a time step in, largest first, with their size in nanoseconds."""
 
 
-def _decimals(values: np.ndarray) -> Union[int, None]:
-    """Fewest decimals d such that every value times 10**d is a whole number.
+def _format_step(index: pd.Index, i: int) -> str:
+    """The step from `index[i]` to `index[i + 1]`: "10min", "2h" or "10".
 
-    Only used to word the hint in `UnevenSpacingError`, never to categorize
-    data. A value counts as whole within 1e-3, a thousandth of the last
-    decimal, which absorbs float rounding (0.1 * 10 is 1.0000000000000002).
+    A time step is the time that passes, also across a DST change, in the
+    largest unit it is a whole number of. A period step counts the base unit
+    of the frequency (hours for "2h", months for "M").
     """
-    for d in range(MAX_DECIMALS + 1):
-        scaled = values * 10**d
-        if np.max(np.abs(scaled)) >= 2**53:
-            return None
-        if np.allclose(scaled, np.round(scaled), rtol=0, atol=1e-3):
-            return d
-    return None
+    if isinstance(index, (pd.DatetimeIndex, pd.TimedeltaIndex)):
+        ns = pd.Timedelta(index[i + 1] - index[i]).as_unit("ns").value
+        unit, size = next((u, s) for u, s in _TIME_UNITS if ns % s == 0)
+        return f"{ns // size}{unit}"
+    if isinstance(index, pd.PeriodIndex):
+        ordinals = index.astype("int64").to_numpy()
+        return f"{ordinals[i + 1] - ordinals[i]}{index.freqstr.lstrip('0123456789')}"
+    return f"{index[i + 1] - index[i]:g}"
 
 
-def _reindex(steps: np.ndarray, first: int, last: int) -> str:
-    """A reindex onto the median of whole-number steps, from `first` to `last`."""
-    step = int(np.median(steps))
-    return f"reindex(range({first}, {last + step}, {step}))"
-
-
-def _even_spacing_hint(index: pd.Index) -> str:
-    """Suggest how to make `index` evenly spaced, in one to three sentences."""
-    filled = "leaves NaN where samples are missing."
+def _uneven_steps(index: pd.Index) -> str:
+    """Describe which steps of a sorted, unevenly spaced `index` differ."""
     if isinstance(index, (pd.DatetimeIndex, pd.TimedeltaIndex, pd.PeriodIndex)):
-        if isinstance(index, pd.PeriodIndex):
-            # Uneven only when periods are missing; resampling at the period fills them.
-            freq = index.freqstr
-        else:
-            # Only called for sorted data, so every step is positive.
-            step = pd.Timedelta(index.to_series().diff().median())
-            freq = pd.tseries.frequencies.to_offset(step).freqstr
-        return (
-            "Resample the data to a fixed step first, e.g. with "
-            f'data.resample("{freq}").mean(). Resampling {filled}'
-        )
-    values = index.to_numpy()
-    if index.dtype.kind in "iu":
-        return (
-            "Reindex onto a fixed step first, e.g. with "
-            f"data.{_reindex(np.diff(values), int(values[0]), int(values[-1]))}. "
-            f"Reindexing {filled}"
-        )
-    d = _decimals(values)
-    if d is None:
-        return (
-            "Float steps are only exactly equal when they are binary fractions "
-            "(0.5, not 0.1). Replace the index with evenly spaced whole numbers "
-            "first."
-        )
-    scaled = np.round(values * 10**d).astype(np.int64)
-    steps = np.diff(scaled)
-    if d == 0:
-        hint = (
-            "The index holds whole numbers, so make them integers first, e.g. "
-            "with data.set_axis(np.round(data.index).astype(int))"
-        )
+        values = index.astype("int64").to_numpy()
     else:
-        hint = (
-            "Float steps are only exactly equal when they are binary fractions "
-            f"(0.5, not 0.1). The index has {d} decimal{'' if d == 1 else 's'}, "
-            "so use whole numbers first, e.g. with "
-            f"data.set_axis(np.round(data.index * 1e{d}).astype(int))"
-        )
-    if np.all(steps == steps[0]):
-        return hint + "."
+        values = index.to_numpy()
+    steps = np.diff(values)
+    unique, counts = np.unique(steps, return_counts=True)
+    common = unique[np.argmax(counts)]  # on a tie, the smallest step
+    differ = np.flatnonzero(steps != common)
+    first = int(differ[0])
+    verb = "differs" if len(differ) == 1 else "differ"
+    common_at = int(np.argmax(steps == common))
     return (
-        f"{hint}, then fill the missing steps with "
-        f".{_reindex(steps, int(scaled[0]), int(scaled[-1]))}. Reindexing {filled}"
+        f"{len(differ)} of {len(steps)} index steps {verb} from the most common "
+        f"step ({_format_step(index, common_at)}). The first is between "
+        f"{index[first]} and {index[first + 1]}."
     )
 
 
@@ -238,7 +210,8 @@ class Detector(ABC):
         # Only remaining case: evenly spaced data required, sorted data given.
         raise UnevenSpacingError(
             f"{type(self).__name__} counts data points and requires evenly "
-            f"spaced data, but the index steps differ. {_even_spacing_hint(df.index)}"
+            f"spaced data, but {_uneven_steps(df.index)} Make the steps equal "
+            "first, e.g. with resample() or reindex()."
         )
 
     def _unsupported_index_error(self, index: pd.Index) -> UnsupportedIndexError:
