@@ -23,9 +23,12 @@ from tsod import (
     GradientDetector,
     RangeDetector,
     RollingStandardDeviationDetector,
+    SeasonalProfileDetector,
 )
 from tsod.base import Detector
 from tsod.custom_exceptions import (
+    InvalidArgumentError,
+    NotIntegerError,
     UnevenSpacingError,
     UnsortedIndexError,
     UnsupportedIndexError,
@@ -637,3 +640,149 @@ class TestGradientDetector:
     def test_invalid_direction(self):
         with pytest.raises(ValueError):
             GradientDetector(direction="up")
+
+
+class TestSeasonalProfileDetector:
+    # daily_cycle is hourly, so a day is 24 steps
+    def test_flags_daytime_level_held_through_the_night(self, daily_cycle):
+        # The night minimum of day 7 (hours 15-21, values 5-7) stays at 12 instead.
+        # Each value is normal for the series overall, but not at that time of day.
+        night_hours = np.arange(7 * 24 + 15, 7 * 24 + 22)
+        flow = daily_cycle.copy()
+        flow[night_hours] = 12.0
+
+        anomalies = SeasonalProfileDetector(period=24).detect(flow)
+
+        assert anomalies[night_hours].all()
+
+    def test_perfectly_repeating_cycle_has_no_anomalies(self):
+        flow = pd.Series(np.tile([1.0, 3.0, 2.0, 5.0], 10))
+        assert not SeasonalProfileDetector(period=4).detect(flow).any()
+
+    @pytest.mark.parametrize(
+        ("direction", "expect_high_flagged", "expect_low_flagged"),
+        [
+            ("both", True, True),
+            ("positive", True, False),
+            ("negative", False, True),
+        ],
+    )
+    def test_direction_selects_which_deviations_are_flagged(
+        self, daily_cycle, direction, expect_high_flagged, expect_low_flagged
+    ):
+        high_index, low_index = 3 * 24 + 5, 9 * 24 + 5
+        flow = daily_cycle.copy()
+        flow[high_index] += 3.0
+        flow[low_index] -= 3.0
+
+        anomalies = SeasonalProfileDetector(period=24, direction=direction).detect(flow)
+
+        assert anomalies[high_index] == expect_high_flagged
+        assert anomalies[low_index] == expect_low_flagged
+
+    def test_series_starting_mid_cycle_needs_no_alignment(self, daily_cycle):
+        flow = daily_cycle.copy()
+        flow[7 * 24 + 18] = 15.0  # daytime peak value at the night minimum
+
+        anomalies = SeasonalProfileDetector(period=24).detect(flow.iloc[7:])
+
+        assert anomalies[7 * 24 + 18]
+
+    def test_missing_values_are_not_anomalies(self, daily_cycle):
+        missing_index, anomaly_index = 4 * 24 + 2, 8 * 24 + 2
+        flow = daily_cycle.copy()
+        flow[missing_index] = np.nan
+        flow[anomaly_index] += 3.0
+
+        anomalies = SeasonalProfileDetector(period=24).detect(flow)
+
+        assert not anomalies[missing_index]
+        assert anomalies[anomaly_index]
+
+    def test_fewer_than_four_cycles_are_not_evaluated(self, daily_cycle):
+        three_cycles = daily_cycle.iloc[: 3 * 24].copy()
+        three_cycles[24 + 5] = 1000.0
+
+        assert not SeasonalProfileDetector(period=24).detect(three_cycles).any()
+
+    def test_spread_is_shared_by_all_slots(self, daily_cycle):
+        # Hour 4 is almost noise-free, so a deviation of 0.2 is large for that hour
+        # alone, but small compared with the noise level of the whole cycle (0.1).
+        quiet_hour = np.arange(4, len(daily_cycle), 24)
+        deviating_index = 6 * 24 + 4
+        flow = daily_cycle.copy()
+        flow[quiet_hour] = 10.0
+        flow[deviating_index] = 10.2
+
+        anomalies = SeasonalProfileDetector(period=24).detect(flow)
+
+        assert not anomalies[deviating_index]
+
+    def test_any_deviation_from_a_perfectly_repeating_cycle_is_an_anomaly(self):
+        flow = pd.Series(np.tile([1.0, 2.0], 10))
+        flow[6] = 1.5
+
+        anomalies = SeasonalProfileDetector(period=2).detect(flow)
+
+        assert anomalies[anomalies].index.tolist() == [6]
+
+    # --- Index: evenly spaced only, slots are counted in steps ----------------
+
+    @pytest.mark.parametrize(
+        "index_name",
+        [
+            "range_index",
+            "float_index",
+            "datetime_index_across_dst",
+            "timedelta_index",
+            "period_index",
+        ],
+    )
+    def test_accepts_evenly_spaced_index(self, index_name, request, smooth_with_spike):
+        # 48 points, so period 12 gives the 4 cycles needed to evaluate a slot
+        index = request.getfixturevalue(index_name)
+        expected = SeasonalProfileDetector(period=12).detect(smooth_with_spike)
+        assert expected.iloc[24]  # the spike is flagged on the hourly index
+
+        result = SeasonalProfileDetector(period=12).detect(
+            smooth_with_spike.set_axis(index)
+        )
+        pd.testing.assert_index_equal(result.index, index)
+        assert result.tolist() == expected.tolist()
+
+    def test_refuses_missing_timestamp(self, smooth, datetime_index_one_missing):
+        with pytest.raises(UnevenSpacingError, match=r"most common step \(1h\)"):
+            SeasonalProfileDetector(period=12).detect(
+                smooth.set_axis(datetime_index_one_missing)
+            )
+
+    def test_refuses_unsorted_index(self, smooth, unsorted_index):
+        with pytest.raises(UnsortedIndexError):
+            SeasonalProfileDetector(period=12).detect(smooth.set_axis(unsorted_index))
+
+    def test_refuses_date_strings(self, smooth, date_string_index):
+        with pytest.raises(UnsupportedIndexError):
+            SeasonalProfileDetector(period=12).detect(
+                smooth.set_axis(date_string_index)
+            )
+
+    # --- Invalid arguments ----------------------------------------------------
+
+    @pytest.mark.parametrize("period", [24.0, "24", True])
+    def test_period_not_integer(self, period):
+        with pytest.raises(NotIntegerError):
+            SeasonalProfileDetector(period=period)
+
+    @pytest.mark.parametrize("period", [1, 0, -24])
+    def test_period_below_2(self, period):
+        with pytest.raises(InvalidArgumentError):
+            SeasonalProfileDetector(period=period)
+
+    @pytest.mark.parametrize("threshold", [0, -3.0])
+    def test_threshold_not_positive(self, threshold):
+        with pytest.raises(InvalidArgumentError):
+            SeasonalProfileDetector(period=24, threshold=threshold)
+
+    def test_unknown_direction(self):
+        with pytest.raises(ValueError, match="not a valid direction"):
+            SeasonalProfileDetector(period=24, direction="up")

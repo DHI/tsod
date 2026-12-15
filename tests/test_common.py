@@ -24,6 +24,7 @@ from tsod import (
     HampelDetector,
     RangeDetector,
     RollingStandardDeviationDetector,
+    SeasonalProfileDetector,
 )
 from tsod.custom_exceptions import WrongInputDataTypeError
 
@@ -35,6 +36,8 @@ DETECTORS = {
     "ConstantValue": ConstantValueDetector,
     "RollingStd": RollingStandardDeviationDetector,
     "Hampel": HampelDetector,
+    # 48 hourly points: period 12 gives the 4 cycles needed to evaluate a slot
+    "SeasonalProfile": lambda: SeasonalProfileDetector(period=12),
     "Combined": lambda: CombinedDetector([RangeDetector(), DiffDetector()]),
 }
 
