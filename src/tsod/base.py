@@ -74,7 +74,7 @@ def _format_step(index: pd.Index, i: int) -> str:
 def _uneven_steps(data: SortedData) -> str:
     """Describe which index steps of unevenly spaced `data` differ."""
     index = data.frame.index
-    steps, tolerance = data._step_values
+    steps, tolerance = data._steps
     # Group equal steps (up to rounding) and take the largest group; on a
     # tie, the group of smaller steps.
     ordered = np.sort(steps)

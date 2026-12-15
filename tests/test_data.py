@@ -196,7 +196,7 @@ def sorted_data(index) -> SortedData:
 @pytest.mark.parametrize("unit", ["s", "ms", "ns"])
 def test_datetime_steps_are_timedeltas_in_the_resolution_of_the_index(unit):
     index = pd.date_range("2020", periods=3, freq="10min", unit=unit)
-    steps = sorted_data(index)._steps
+    steps = sorted_data(index)._index_steps
     assert steps.dtype == np.dtype(f"m8[{unit}]")
     assert (steps == np.timedelta64(10, "m")).all()
 
@@ -204,12 +204,12 @@ def test_datetime_steps_are_timedeltas_in_the_resolution_of_the_index(unit):
 def test_datetime_steps_across_dst_are_the_time_that_passes(
     datetime_index_across_dst,
 ):
-    steps = sorted_data(datetime_index_across_dst)._steps
+    steps = sorted_data(datetime_index_across_dst)._index_steps
     assert (steps == np.timedelta64(1, "h")).all()
 
 
 def test_timedelta_steps_are_timedeltas(timedelta_index):
-    steps = sorted_data(timedelta_index)._steps
+    steps = sorted_data(timedelta_index)._index_steps
     assert steps.dtype.kind == "m"
     assert len(set(steps)) == 1
 
@@ -221,21 +221,21 @@ def test_timedelta_steps_are_timedeltas(timedelta_index):
 def test_period_steps_count_base_units_of_the_frequency(freq, step):
     """One month is one step, whatever its length; "2h" counts hours."""
     index = pd.period_range("2020-01", periods=5, freq=freq)
-    steps = sorted_data(index)._steps
+    steps = sorted_data(index)._index_steps
     assert steps.dtype == np.int64
     assert (steps == step).all()
 
 
 def test_numeric_steps_keep_the_dtype_of_the_index():
-    assert sorted_data(pd.Index([0, 2, 5]))._steps.tolist() == [2, 3]
-    float_steps = sorted_data(pd.Index([0.0, 0.5, 2.0]))._steps
+    assert sorted_data(pd.Index([0, 2, 5]))._index_steps.tolist() == [2, 3]
+    float_steps = sorted_data(pd.Index([0.0, 0.5, 2.0]))._index_steps
     assert float_steps.dtype == np.float64
     assert float_steps.tolist() == [0.5, 1.5]
 
 
 def test_steps_of_one_point_are_empty():
     index = pd.date_range("2020", periods=1, freq="h")
-    assert len(sorted_data(index)._steps) == 0
+    assert len(sorted_data(index)._index_steps) == 0
 
 
 @pytest.mark.parametrize(
