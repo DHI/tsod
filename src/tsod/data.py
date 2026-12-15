@@ -12,6 +12,10 @@ wherever a more general one is accepted::
         └── SortedData        index strictly increasing (no duplicates, no NaN)
             └── EvenlySpacedData  steps between index values are equal
 
+`SortedData.steps` gives the steps between index values, in one unit per kind
+of index (see its docstring); detectors that look at the index use it, so
+every detector reads steps the same way.
+
 Construct these classes only through `categorize()`, which checks the
 properties each category promises. The classes are frozen, so `frame` cannot
 be replaced, but pandas lets you change the frame in place: do not, or the
@@ -67,7 +71,7 @@ class SeriesData:
         index = self.frame.index
         if index.hasnans:
             return False
-        if isinstance(index, (pd.DatetimeIndex, pd.TimedeltaIndex, pd.PeriodIndex)):
+        if _is_time_index(index):
             values = index.astype("int64").to_numpy()
         else:
             values = index.to_numpy()
@@ -78,19 +82,53 @@ class SeriesData:
 class IndexedData(SeriesData):
     """Data with a datetime, timedelta, period or numeric index, in any order."""
 
+    @property
+    def is_time_index(self) -> bool:
+        """Whether the index is a DatetimeIndex, TimedeltaIndex or PeriodIndex.
+
+        If not, it is numeric: an `IndexedData` index is one or the other.
+        """
+        return _is_time_index(self.frame.index)
+
 
 class SortedData(IndexedData):
     """Data whose index is strictly increasing: no duplicates, no NaN or NaT."""
 
+    @property
+    def steps(self) -> np.ndarray:
+        """The steps between consecutive index values, one fewer than values.
+
+        All positive, as the index is strictly increasing. The unit depends on
+        the index:
+
+        - DatetimeIndex, TimedeltaIndex: `timedelta64` in the resolution of
+          the index (ns for most indexes), the time that passes, also across a
+          DST change. Divide by `np.timedelta64(1, "s")` for seconds.
+        - PeriodIndex: `int64`, the number of base units of the frequency:
+          1 per month for monthly periods, 2 for "2h" periods (base unit
+          hour). Every month counts as one step, whatever its length.
+        - Numeric index: the dtype of the index, in index units.
+
+        Time, period and integer steps are exact. Float steps carry rounding,
+        so two steps that are equal on paper may differ slightly; compare them
+        with `is_evenly_spaced()`.
+        """
+        steps, _ = self._steps
+        index = self.frame.index
+        if isinstance(index, (pd.DatetimeIndex, pd.TimedeltaIndex)):
+            return steps.view(f"m8[{index.unit}]")
+        return steps
+
     @cached_property
     def _steps(self) -> tuple[np.ndarray, float]:
-        """The index steps, and how much two equal steps may differ.
+        """The index steps as numbers, and how much two equal steps may differ.
 
-        Time and integer steps stay integers, exact also above 2**53:
-        tolerance 0. A float value is off by at most 1/2 ULP of the largest
-        value M, and the subtraction adds at most 1 ULP of M, so two steps
-        that are equal on paper (0.1) differ by at most 4 ULP of M: the float
-        format sets the tolerance.
+        Time steps are integers in the resolution of the index (see `steps`),
+        period steps count base units. Time and integer steps stay integers,
+        exact also above 2**53: tolerance 0. A float value is off by at most
+        1/2 ULP of the largest value M, and the subtraction adds at most 1 ULP
+        of M, so two steps that are equal on paper (0.1) differ by at most
+        4 ULP of M: the float format sets the tolerance.
         """
         index = self.frame.index
         values = index.astype("int64") if _is_time_index(index) else index
@@ -101,7 +139,7 @@ class SortedData(IndexedData):
         return steps, 4 * float(np.spacing(largest))
 
     def is_evenly_spaced(self) -> bool:
-        """Whether every index step is equal, up to float rounding."""
+        """Whether every step in `steps` is equal, up to float rounding."""
         steps, tolerance = self._steps
         return bool(np.all(np.abs(steps - steps[:1]) <= tolerance))
 

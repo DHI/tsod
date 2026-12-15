@@ -72,7 +72,19 @@ The categories are nested, so evenly spaced data is also sorted data, sorted dat
 
 Without `requires`, a detector accepts `IndexedData`. Set `requires = SeriesData` only if the detector never reads the index. A subclass inherits its parent's `requires` and can set its own, e.g. `ConstantGradientDetector` inherits `SortedData` from its parent `ConstantValueDetector`.
 
-Keep the hint `data: SeriesData` in `_fit()` and `_detect()` even when `requires` is narrower. A narrower hint such as `data: EvenlySpacedData` makes type checkers report an incompatible override, and it adds nothing: all categories have the same attributes.
+Keep the hint `data: SeriesData` in `_fit()` and `_detect()` even when `requires` is narrower. A narrower hint such as `data: EvenlySpacedData` makes type checkers report an incompatible override. To use an attribute that only a narrower category has, such as `steps`, narrow inside the method with `assert isinstance(data, SortedData)`.
+
+### Reading the index steps
+
+A detector that uses the distance between points reads it from `data.steps` (`SortedData` and narrower) rather than computing it from the index, so all detectors use the same unit. `data.steps` has one entry fewer than the data, all positive:
+
+| Index | `data.steps` |
+|---|---|
+| DatetimeIndex, TimedeltaIndex | `timedelta64`, the time that passes (also across a DST change). Divide by `np.timedelta64(1, "s")` for seconds |
+| PeriodIndex | integers, base units of the frequency: 1 per month for monthly periods, 2 for `"2h"` periods |
+| numeric index | numbers in index units, in the dtype of the index |
+
+`data.is_time_index` (`IndexedData` and narrower) tells a time index from a numeric one, e.g. to check that a threshold is a time span or a number. Use `data.is_evenly_spaced()` to compare steps: float steps carry rounding.
 
 ### Calling `super()`
 

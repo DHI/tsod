@@ -5,6 +5,7 @@
 ### Added
 - User guide page "Custom detectors": how to write a detector, and how to migrate one written for tsod 0.3.
 - Data categories (`tsod.data`): `fit()` and `detect()` sort input into `SeriesData`, `IndexedData`, `SortedData` or `EvenlySpacedData`, and each detector declares the category it needs in the class attribute `requires`.
+- `SortedData.steps`: the steps between index values, as `timedelta64` for a datetime or timedelta index, as base units of the frequency for a PeriodIndex (1 per month for monthly periods) and in index units for a numeric index. `IndexedData.is_time_index` tells a time index from a numeric one. Detectors read steps from here, so they all use the same unit.
 
 ### Fixed
 - `ConstantValueDetector`, `RollingStandardDeviationDetector` and `HampelDetector` return an empty boolean result for empty input. Before, they returned float64 or raised `IndexError` / `ValueError`.
