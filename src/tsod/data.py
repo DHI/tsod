@@ -13,10 +13,13 @@ wherever a more general one is accepted::
             └── EvenlySpacedData  steps between index values are equal
 
 Construct these classes only through `categorize()`, which checks the
-properties each category promises.
+properties each category promises. The classes are frozen, so `frame` cannot
+be replaced, but pandas lets you change the frame in place: do not, or the
+category (and the steps `SortedData` caches) no longer describes the data.
 """
 
 from dataclasses import dataclass
+from functools import cached_property
 
 import numpy as np
 import pandas as pd
@@ -71,46 +74,6 @@ class SeriesData:
         # Compare neighbours rather than np.diff, which can overflow integers.
         return bool(np.all(values[1:] > values[:-1]))
 
-    def _is_evenly_spaced(self) -> bool:
-        """Whether every step of the index is equal, up to float rounding."""
-        index = self.frame.index
-        if len(index) < 2:
-            return True
-        steps, rounding = index_steps(index)
-        return bool(np.all(steps_equal(steps, steps[0], rounding)))
-
-
-def index_steps(index: pd.Index) -> tuple[np.ndarray, float]:
-    """The steps of a sorted `index`, and how far two equal steps may differ.
-
-    Datetime, timedelta, period and integer steps are integers, never
-    converted to float, so they are exact (also above 2**53) and may not
-    differ at all.
-
-    Float values are rounded to the nearest float, so steps that are equal
-    on paper (0.1) can differ in the last bits. Each value is off by at most
-    half an ULP (unit in the last place) of the largest value M, and the
-    subtraction rounds by at most one ULP of M, so each step is off by at
-    most 2 ULP of M, and two equal steps differ by at most 4 ULP of M.
-    That bound follows from the float format: it is not a tuning parameter.
-    """
-    if isinstance(index, (pd.DatetimeIndex, pd.TimedeltaIndex, pd.PeriodIndex)):
-        values = index.astype("int64").to_numpy()
-    else:
-        values = index.to_numpy()
-    steps = np.diff(values)
-    if values.dtype.kind != "f":
-        return steps, 0.0
-    largest = max(abs(values[0]), abs(values[-1]))  # sorted, so at an end
-    return steps, 4 * float(np.spacing(largest))
-
-
-def steps_equal(steps: np.ndarray, reference, rounding: float) -> np.ndarray:
-    """Which `steps` equal `reference`, up to `rounding` (see `index_steps`)."""
-    if rounding == 0:
-        return steps == reference  # integers: exact, and no overflow
-    return np.abs(steps - reference) <= rounding
-
 
 class IndexedData(SeriesData):
     """Data with a datetime, timedelta, period or numeric index, in any order."""
@@ -118,6 +81,29 @@ class IndexedData(SeriesData):
 
 class SortedData(IndexedData):
     """Data whose index is strictly increasing: no duplicates, no NaN or NaT."""
+
+    @cached_property
+    def _steps(self) -> tuple[np.ndarray, float]:
+        """The index steps, and how much two equal steps may differ.
+
+        Time and integer steps stay integers, exact also above 2**53:
+        tolerance 0. A float value is off by at most 1/2 ULP of the largest
+        value M, and the subtraction adds at most 1 ULP of M, so two steps
+        that are equal on paper (0.1) differ by at most 4 ULP of M: the float
+        format sets the tolerance.
+        """
+        index = self.frame.index
+        values = index.astype("int64") if _is_time_index(index) else index
+        steps = np.diff(values.to_numpy())
+        if steps.dtype.kind != "f" or len(index) == 0:
+            return steps, 0.0
+        largest = max(abs(values[0]), abs(values[-1]))  # sorted, so at an end
+        return steps, 4 * float(np.spacing(largest))
+
+    def is_evenly_spaced(self) -> bool:
+        """Whether every index step is equal, up to float rounding."""
+        steps, tolerance = self._steps
+        return bool(np.all(np.abs(steps - steps[:1]) <= tolerance))
 
 
 class EvenlySpacedData(SortedData):
@@ -134,6 +120,7 @@ def categorize(frame: pd.DataFrame) -> SeriesData:
         return data
     if not data._is_sorted():
         return IndexedData(frame)
-    if not data._is_evenly_spaced():
-        return SortedData(frame)
+    data = SortedData(frame)
+    if not data.is_evenly_spaced():
+        return data
     return EvenlySpacedData(frame)

@@ -21,8 +21,6 @@ from .data import (
     SeriesData,
     SortedData,
     categorize,
-    index_steps,
-    steps_equal,
 )
 
 
@@ -72,15 +70,16 @@ def _format_step(index: pd.Index, i: int) -> str:
     return f"{index[i + 1] - index[i]:g}"
 
 
-def _uneven_steps(index: pd.Index) -> str:
-    """Describe which steps of a sorted, unevenly spaced `index` differ."""
-    steps, rounding = index_steps(index)
+def _uneven_steps(data: SortedData) -> str:
+    """Describe which index steps of unevenly spaced `data` differ."""
+    index = data.frame.index
+    steps, tolerance = data._steps
     # Group equal steps (up to rounding) and take the largest group; on a
     # tie, the group of smaller steps.
     ordered = np.sort(steps)
-    groups = np.split(ordered, np.flatnonzero(np.diff(ordered) > rounding) + 1)
+    groups = np.split(ordered, np.flatnonzero(np.diff(ordered) > tolerance) + 1)
     common = max(groups, key=len)[0]
-    equal = steps_equal(steps, common, rounding)
+    equal = np.abs(steps - common) <= tolerance
     differ = np.flatnonzero(~equal)
     first = int(differ[0])
     verb = "differs" if len(differ) == 1 else "differ"
@@ -216,9 +215,10 @@ class Detector(ABC):
         if issubclass(self.requires, SortedData) and not isinstance(data, SortedData):
             raise self._unsorted_error(df.index)
         # Only remaining case: evenly spaced data required, sorted data given.
+        assert isinstance(data, SortedData)
         raise UnevenSpacingError(
             f"{type(self).__name__} counts data points and requires evenly "
-            f"spaced data, but {_uneven_steps(df.index)} Make the steps equal "
+            f"spaced data, but {_uneven_steps(data)} Make the steps equal "
             "first, e.g. with resample() or reindex()."
         )
 
