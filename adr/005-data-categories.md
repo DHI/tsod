@@ -1,6 +1,6 @@
 # ADR-005: Data categories checked against a `requires` attribute
 
-**Status**: Draft
+**Status**: Accepted
 
 **Date**: 2026-12
 
