@@ -1,8 +1,8 @@
 LIB = src/tsod
 
-.PHONY: check build lint format test coverage docs convert-notebooks clean
+.PHONY: check build lint format typecheck test coverage docs convert-notebooks clean
 
-check: lint test
+check: lint typecheck test
 
 build: test
 	uv build
@@ -12,6 +12,9 @@ lint:
 
 format:
 	uv run ruff format .
+
+typecheck:
+	uv run ty check src tests
 
 test:
 	uv run pytest

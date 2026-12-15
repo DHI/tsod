@@ -1,6 +1,6 @@
 # ADR-003: Time-Aware vs Time-Agnostic Detectors
 
-**Status**: Accepted
+**Status**: Accepted, amended by [ADR-005](005-data-categories.md)
 
 **Date**: 2021-02
 
@@ -12,7 +12,9 @@ Some anomaly detection algorithms naturally work with sequential differences (e.
 
 Support both time-aware and time-agnostic detectors in the library.
 
-Time-agnostic detectors (e.g., `DiffDetector`) work with point-to-point differences using `data.diff()`, independent of the time spacing between measurements. Time-aware detectors (e.g., `GradientDetector`) calculate rates per unit time and require a `DatetimeIndex` to convert time deltas to seconds via `.dt.total_seconds()`.
+Time-agnostic detectors (e.g., `DiffDetector`) work with point-to-point differences using `data.diff()`: the time between measurements does not enter the calculation. Time-aware detectors (e.g., `GradientDetector`) calculate rates per unit time: per second for a `DatetimeIndex` or `TimedeltaIndex`, per base unit of the frequency for a `PeriodIndex`, and per index unit for a numeric index.
+
+*Amended by ADR-005*: time-agnostic detectors with a window of N points (`RollingStandardDeviationDetector`, `HampelDetector`) now require evenly spaced data, so that the window always spans the same time. `DiffDetector` requires only sorted data: its difference is per sample, whatever the time between samples, which keeps it distinct from `GradientDetector`.
 
 ## Alternatives Considered
 
@@ -22,6 +24,6 @@ Time-agnostic detectors (e.g., `DiffDetector`) work with point-to-point differen
 
 ## Consequences
 
-**Positive**: Flexibility to choose the right algorithm for the use case. Time-agnostic detectors work with any index type. Time-aware detectors properly handle irregular sampling rates common in operational monitoring.
+**Positive**: Flexibility to choose the right algorithm for the use case. Time-agnostic detectors need no time values. (Amended by ADR-005: point-counting detectors require an evenly spaced index.) Time-aware detectors properly handle irregular sampling rates common in operational monitoring.
 
-**Negative**: Users must understand which detectors require DatetimeIndex. API inconsistency between detector types. Error messages appear at detection time rather than initialization.
+**Negative**: Users must understand which detectors need which index (since ADR-005, each detector's `requires` attribute states it). API inconsistency between detector types. Error messages appear at detection time rather than initialization.

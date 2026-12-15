@@ -33,6 +33,7 @@ website:
       style: docked
       contents:
         - user-guide/getting-started.qmd
+        - user-guide/custom-detectors.qmd
         - user-guide/design.qmd
     - title: "Examples"
       style: docked

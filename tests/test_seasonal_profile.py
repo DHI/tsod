@@ -78,7 +78,7 @@ def test_series_starting_mid_cycle_needs_no_alignment(daily_cycle_with_noise):
 
 def test_keeps_non_datetime_index(daily_cycle_with_noise):
     flow = daily_cycle_with_noise.copy()
-    flow.index = np.arange(1000, 1000 + len(flow))
+    flow = flow.set_axis(pd.RangeIndex(1000, 1000 + len(flow)))
 
     anomalies = SeasonalProfileDetector(period=PERIOD).detect(flow)
 
