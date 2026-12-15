@@ -99,8 +99,7 @@ class SortedData(IndexedData):
         """The steps between consecutive index values, one fewer than values.
 
         Detectors read steps from here, never from the index directly, so all
-        use the same unit. Private until the unit for calendar frequencies on
-        a DatetimeIndex is decided (issues #110, #112).
+        use the same unit.
 
         All positive, as the index is strictly increasing. The unit depends on
         the index:
