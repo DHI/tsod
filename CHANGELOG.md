@@ -3,11 +3,22 @@
 ## [Unreleased]
 
 ### Added
-- `GapDetector` flags the first point after a gap in the time axis (e.g. telemetry dropouts), using a given `max_gap` or the largest interval learned with `fit()`.
+- User guide page "Custom detectors": how to write a detector, and how to migrate one written for tsod 0.3.
+- Data categories (`tsod.data`): `fit()` and `detect()` sort input into `SeriesData`, `IndexedData`, `SortedData` or `EvenlySpacedData`, and each detector declares the category it needs in the class attribute `requires`.
+- `GapDetector` flags the first point after a gap in the index (e.g. telemetry dropouts), using a given `max_gap` or the largest step learned with `fit()`. It accepts any sorted index: `max_gap` is a time span for a datetime, timedelta or period index and a number for a numeric index.
 
 ### Fixed
+- `ConstantValueDetector`, `RollingStandardDeviationDetector` and `HampelDetector` return an empty boolean result for empty input. Before, they returned float64 or raised `IndexError` / `ValueError`.
+- `RangeDetector` raises `ValueError` for quantiles outside [0, 1] (was `AssertionError`) and for `min_value` above `max_value` (was accepted).
+- `RollingStandardDeviationDetector` raises `ValueError` for `window_size` below 2 (was accepted).
 
 ### Changed
+- **Breaking:** `_fit()` and `_detect()` receive a data category instead of a `pd.Series`/`pd.DataFrame`; read the pandas data from `data.series` or `data.frame`. Custom detectors written for tsod 0.3 must be updated: see the new "Custom detectors" page in the user guide.
+- **Breaking:** every detector except `RangeDetector` raises `UnsupportedIndexError` unless the index is a DatetimeIndex, TimedeltaIndex, PeriodIndex or numeric index. `RangeDetector` accepts any index.
+- **Breaking:** every detector except `RangeDetector` requires a strictly increasing index. It raises `UnsortedIndexError` for an unsorted index (e.g. after `pd.concat` without `ignore_index=True`) or one holding NaN/NaT, and `DuplicateIndexError` for repeated index values; the message suggests `data.groupby(level=0).mean()`. `DuplicateIndexError` replaces the unused `NonUniqueTimeStampsError`.
+- **Breaking:** RollingStd and Hampel detectors count data points and raise `UnevenSpacingError` unless every index step is equal, so missing samples and jitter both raise, for any index type. Float steps may differ by floating-point rounding only, so a float index with step 0.1 is accepted. The message says how many steps differ from the most common step and where the first one is; the user guide ("Uneven data") explains how to make the steps equal.
+- `GradientDetector` and `ConstantGradientDetector` no longer require a DatetimeIndex: with a numeric index the gradient is per index unit (per step for a RangeIndex), and with a PeriodIndex per base unit of the frequency (per hour for "2h" periods). A TimedeltaIndex works like a DatetimeIndex (per second).
+- `str(GradientDetector)` shows `max_gradient` as stored instead of converting it to per hour.
 - numba is imported defensively: tsod can be imported and used without numba installed, and only `HampelDetector.detect()` requires it (raises `ImportError` with an installation hint). numba remains a default dependency, so standard installs are unaffected.
 
 ## [0.3.0] - 2026-02-04
