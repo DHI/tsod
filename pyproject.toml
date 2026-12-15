@@ -34,11 +34,13 @@ classifiers = [
 [dependency-groups]
 test = ["pytest>=6", "pytest-cov>=4"]
 
+typecheck = ["ty==1.1.0", "pandas-stubs"]
+
 dev = [
     { include-group = "test" },
     { include-group = "docs" },
+    { include-group = "typecheck" },
     "ruff==0.14.5",
-    "pandas-stubs",
 ]
 
 docs = [
