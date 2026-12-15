@@ -61,7 +61,8 @@ def _format_step(index: pd.Index, i: int) -> str:
     of the frequency (hours for "2h", months for "M").
     """
     if isinstance(index, (pd.DatetimeIndex, pd.TimedeltaIndex)):
-        ns = pd.Timedelta(index[i + 1] - index[i]).as_unit("ns").value
+        values = index.as_unit("ns").astype("int64").to_numpy()
+        ns = int(values[i + 1] - values[i])
         unit, size = next((u, s) for u, s in _TIME_UNITS if ns % s == 0)
         return f"{ns // size}{unit}"
     if isinstance(index, pd.PeriodIndex):
