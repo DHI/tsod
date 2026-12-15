@@ -484,6 +484,14 @@ class TestConstantValueDetector:
         anomalies = detector.detect(empty_data)
         assert len(anomalies) == 0
 
+    def test_finds_a_series_of_exactly_one_window(self):
+        # A batch of exactly window_size points that are all equal is constant throughout
+        data = pd.Series([5.0, 5.0, 5.0], index=pd.date_range("2020", periods=3, freq="1h"))
+
+        anomalies = ConstantValueDetector().detect(data)
+
+        assert anomalies.tolist() == [True, True, True]
+
     def test_finds_constant_in_water_level(self, water_level):
         detector = ConstantValueDetector(window_size=6, threshold=1e-4)
         detector.fit(water_level["clean"])

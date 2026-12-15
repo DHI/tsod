@@ -5,6 +5,7 @@
 ### Added
 
 ### Fixed
+- `ConstantValueDetector` flags a series of exactly `window_size` equal values, e.g. a batch of three points for the default window. Before, the early exit for short series skipped it.
 - `ConstantValueDetector`, `RollingStandardDeviationDetector` and `HampelDetector` return an empty boolean result for empty input. Before, they returned float64 or raised `IndexError` / `ValueError`.
 - `RangeDetector` raises `ValueError` for quantiles outside [0, 1] (was `AssertionError`) and for `min_value` above `max_value` (was accepted).
 - `RollingStandardDeviationDetector` raises `ValueError` for `window_size` below 2 (was accepted).
