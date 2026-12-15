@@ -86,25 +86,35 @@ def test_calendar_months_are_uneven():
 
 
 @pytest.mark.parametrize(
-    "index",
+    "values",
     [
-        pd.Index(np.arange(0, 10, 0.1)),
-        pd.Index(np.linspace(0, 1, 101)),
-        pd.Index(np.round(np.arange(0, 10, 0.1), 1)),
+        np.arange(0, 10, 0.1),
+        np.linspace(0, 1, 101),
+        np.round(np.arange(0, 10, 0.1), 1),
+        np.cumsum(np.full(1000, 0.1)),
+        np.array([float(f"{1e6 + 0.1 * i:.1f}") for i in range(1000)]),
+        1e6 + np.arange(0, 10, 0.25),
     ],
-    ids=["arange", "linspace", "rounded"],
+    ids=[
+        "arange",
+        "linspace",
+        "rounded",
+        "cumsum",
+        "parsed_near_1e6",
+        "binary_fraction",
+    ],
 )
-def test_float_steps_that_are_not_binary_fractions_are_uneven(index):
+def test_float_steps_that_differ_only_by_rounding_are_even(values):
+    assert type(categorize(frame(pd.Index(values)))) is EvenlySpacedData
+
+
+def test_jitter_beyond_rounding_in_a_float_index_is_uneven():
+    index = pd.Index([0.0, 1.0, 2.0 + 1e-9, 3.0, 4.0])
     assert type(categorize(frame(index))) is SortedData
 
 
-def test_float_steps_that_are_binary_fractions_are_even():
-    index = pd.Index(1e6 + np.arange(0, 10, 0.25))
-    assert type(categorize(frame(index))) is EvenlySpacedData
-
-
-def test_any_jitter_in_a_float_index_is_uneven():
-    index = pd.Index([0.0, 1.0, 2.0 + 1e-9, 3.0, 4.0])
+def test_missing_step_in_a_float_index_is_uneven():
+    index = pd.Index(np.delete(np.arange(100) * 0.1, 50))
     assert type(categorize(frame(index))) is SortedData
 
 

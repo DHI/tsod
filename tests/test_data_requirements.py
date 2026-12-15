@@ -79,6 +79,15 @@ def test_uneven_spacing_error_takes_the_smaller_step_on_a_tie():
         HampelDetector().detect(data)
 
 
+def test_uneven_spacing_error_groups_float_steps_equal_up_to_rounding(float_index):
+    data = pd.Series(np.arange(47.0), index=float_index.delete(20))
+    with pytest.raises(
+        UnevenSpacingError,
+        match=r"1 of 46 index steps differs from the most common step \(0\.1\)",
+    ):
+        HampelDetector().detect(data)
+
+
 def test_uneven_spacing_error_gives_the_time_that_passes_across_dst():
     index = pd.date_range("2024-03-29", periods=4, freq="D", tz="Europe/Copenhagen")
     with pytest.raises(

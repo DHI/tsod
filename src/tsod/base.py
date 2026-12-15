@@ -15,7 +15,15 @@ from .custom_exceptions import (
     UnsupportedIndexError,
     WrongInputDataTypeError,
 )
-from .data import EvenlySpacedData, IndexedData, SeriesData, SortedData, categorize
+from .data import (
+    EvenlySpacedData,
+    IndexedData,
+    SeriesData,
+    SortedData,
+    categorize,
+    index_steps,
+    steps_equal,
+)
 
 
 def load(path: Union[str, Path]):
@@ -66,17 +74,17 @@ def _format_step(index: pd.Index, i: int) -> str:
 
 def _uneven_steps(index: pd.Index) -> str:
     """Describe which steps of a sorted, unevenly spaced `index` differ."""
-    if isinstance(index, (pd.DatetimeIndex, pd.TimedeltaIndex, pd.PeriodIndex)):
-        values = index.astype("int64").to_numpy()
-    else:
-        values = index.to_numpy()
-    steps = np.diff(values)
-    unique, counts = np.unique(steps, return_counts=True)
-    common = unique[np.argmax(counts)]  # on a tie, the smallest step
-    differ = np.flatnonzero(steps != common)
+    steps, rounding = index_steps(index)
+    # Group equal steps (up to rounding) and take the largest group; on a
+    # tie, the group of smaller steps.
+    ordered = np.sort(steps)
+    groups = np.split(ordered, np.flatnonzero(np.diff(ordered) > rounding) + 1)
+    common = max(groups, key=len)[0]
+    equal = steps_equal(steps, common, rounding)
+    differ = np.flatnonzero(~equal)
     first = int(differ[0])
     verb = "differs" if len(differ) == 1 else "differ"
-    common_at = int(np.argmax(steps == common))
+    common_at = int(np.argmax(equal))
     return (
         f"{len(differ)} of {len(steps)} index steps {verb} from the most common "
         f"step ({_format_step(index, common_at)}). The first is between "
