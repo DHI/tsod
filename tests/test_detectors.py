@@ -27,7 +27,9 @@ from tsod import (
 )
 from tsod.base import Detector
 from tsod.custom_exceptions import (
+    GridMismatchError,
     InvalidArgumentError,
+    NotFittedError,
     NotIntegerError,
     UnevenSpacingError,
     UnsortedIndexError,
@@ -651,13 +653,29 @@ class TestSeasonalProfileDetector:
         flow = daily_cycle.copy()
         flow[night_hours] = 12.0
 
-        anomalies = SeasonalProfileDetector(period=24).detect(flow)
+        anomalies = SeasonalProfileDetector(period=24).fit(daily_cycle).detect(flow)
 
         assert anomalies[night_hours].all()
 
+    def test_flags_anomaly_repeated_every_cycle(self, daily_cycle):
+        # Without fit, a value repeated in every cycle would become the slot median
+        every_hour_3 = np.arange(3, len(daily_cycle), 24)
+        flow = daily_cycle.copy()
+        flow[every_hour_3] += 3.0
+
+        anomalies = SeasonalProfileDetector(period=24).fit(daily_cycle).detect(flow)
+
+        assert anomalies[every_hour_3].all()
+
+    def test_detects_a_single_value(self, daily_cycle):
+        detector = SeasonalProfileDetector(period=24).fit(daily_cycle.iloc[: 7 * 24])
+        night_value_at_day_level = daily_cycle.iloc[[10 * 24 + 18]] + 8.0
+
+        assert detector.detect(night_value_at_day_level).all()
+
     def test_perfectly_repeating_cycle_has_no_anomalies(self):
         flow = pd.Series(np.tile([1.0, 3.0, 2.0, 5.0], 10))
-        assert not SeasonalProfileDetector(period=4).detect(flow).any()
+        assert not SeasonalProfileDetector(period=4).fit(flow).detect(flow).any()
 
     @pytest.mark.parametrize(
         ("direction", "expect_high_flagged", "expect_low_flagged"),
@@ -675,18 +693,11 @@ class TestSeasonalProfileDetector:
         flow[high_index] += 3.0
         flow[low_index] -= 3.0
 
-        anomalies = SeasonalProfileDetector(period=24, direction=direction).detect(flow)
+        detector = SeasonalProfileDetector(period=24, direction=direction)
+        anomalies = detector.fit(daily_cycle).detect(flow)
 
         assert anomalies[high_index] == expect_high_flagged
         assert anomalies[low_index] == expect_low_flagged
-
-    def test_series_starting_mid_cycle_needs_no_alignment(self, daily_cycle):
-        flow = daily_cycle.copy()
-        flow[7 * 24 + 18] = 15.0  # daytime peak value at the night minimum
-
-        anomalies = SeasonalProfileDetector(period=24).detect(flow.iloc[7:])
-
-        assert anomalies[7 * 24 + 18]
 
     def test_missing_values_are_not_anomalies(self, daily_cycle):
         missing_index, anomaly_index = 4 * 24 + 2, 8 * 24 + 2
@@ -694,39 +705,159 @@ class TestSeasonalProfileDetector:
         flow[missing_index] = np.nan
         flow[anomaly_index] += 3.0
 
-        anomalies = SeasonalProfileDetector(period=24).detect(flow)
+        anomalies = SeasonalProfileDetector(period=24).fit(daily_cycle).detect(flow)
 
         assert not anomalies[missing_index]
         assert anomalies[anomaly_index]
 
-    def test_fewer_than_four_cycles_are_not_evaluated(self, daily_cycle):
-        three_cycles = daily_cycle.iloc[: 3 * 24].copy()
-        three_cycles[24 + 5] = 1000.0
-
-        assert not SeasonalProfileDetector(period=24).detect(three_cycles).any()
-
     def test_spread_is_shared_by_all_slots(self, daily_cycle):
         # Hour 4 is almost noise-free, so a deviation of 0.2 is large for that hour
         # alone, but small compared with the noise level of the whole cycle (0.1).
-        quiet_hour = np.arange(4, len(daily_cycle), 24)
-        deviating_index = 6 * 24 + 4
         flow = daily_cycle.copy()
-        flow[quiet_hour] = 10.0
-        flow[deviating_index] = 10.2
+        flow[np.arange(4, len(flow), 24)] = 10.0
+        deviating = flow.copy()
+        deviating[6 * 24 + 4] = 10.2
 
-        anomalies = SeasonalProfileDetector(period=24).detect(flow)
+        anomalies = SeasonalProfileDetector(period=24).fit(flow).detect(deviating)
 
-        assert not anomalies[deviating_index]
+        assert not anomalies[6 * 24 + 4]
 
     def test_any_deviation_from_a_perfectly_repeating_cycle_is_an_anomaly(self):
         flow = pd.Series(np.tile([1.0, 2.0], 10))
-        flow[6] = 1.5
+        deviating = flow.copy()
+        deviating[6] = 1.5
 
-        anomalies = SeasonalProfileDetector(period=2).detect(flow)
+        anomalies = SeasonalProfileDetector(period=2).fit(flow).detect(deviating)
 
         assert anomalies[anomalies].index.tolist() == [6]
 
-    # --- Index: evenly spaced only, slots are counted in steps ----------------
+    def test_detect_before_fit_raises(self, daily_cycle):
+        with pytest.raises(NotFittedError):
+            SeasonalProfileDetector(period=24).detect(daily_cycle)
+
+    def test_fit_on_fewer_than_four_cycles_raises(self, daily_cycle):
+        with pytest.raises(ValueError, match="slot 0 has 3"):
+            SeasonalProfileDetector(period=24).fit(daily_cycle.iloc[: 3 * 24])
+
+    def test_fit_with_missing_values_in_a_slot_raises(self, daily_cycle):
+        four_cycles = daily_cycle.iloc[: 4 * 24].copy()
+        four_cycles[24 + 5] = np.nan
+
+        with pytest.raises(ValueError, match="slot 5 has 3"):
+            SeasonalProfileDetector(period=24).fit(four_cycles)
+
+    # --- Grid: slots come from the index values, on the grid of the fit data ---
+
+    @pytest.fixture
+    def hourly_detector(self, daily_cycle):
+        """Fitted on the first 7 days of daily_cycle, on an hourly DatetimeIndex."""
+        index = pd.date_range("2020-01-01", periods=len(daily_cycle), freq="h")
+        return SeasonalProfileDetector(period=24).fit(
+            daily_cycle.set_axis(index).iloc[: 7 * 24]
+        )
+
+    @pytest.fixture
+    def hourly_flow(self, daily_cycle):
+        """daily_cycle on an hourly DatetimeIndex, with a daytime value at 18:00 on day 10."""
+        index = pd.date_range("2020-01-01", periods=len(daily_cycle), freq="h")
+        flow = daily_cycle.set_axis(index)
+        flow.iloc[10 * 24 + 18] += 8.0
+        return flow
+
+    def test_batch_starting_mid_cycle_uses_the_slots_of_the_fit_data(
+        self, hourly_detector, hourly_flow
+    ):
+        batch = hourly_flow.iloc[10 * 24 + 7 : 10 * 24 + 20]
+
+        anomalies = hourly_detector.detect(batch)
+
+        assert anomalies[hourly_flow.index[10 * 24 + 18]]
+        pd.testing.assert_series_equal(
+            anomalies, hourly_detector.detect(hourly_flow)[batch.index]
+        )
+
+    def test_batch_before_the_fit_data(self, hourly_detector, hourly_flow):
+        batch = hourly_flow.iloc[10 * 24 :]
+        thirty_days_earlier = batch.set_axis(batch.index - pd.Timedelta(days=30))
+
+        anomalies = hourly_detector.detect(thirty_days_earlier)
+
+        assert anomalies.iloc[18]
+        assert anomalies.tolist() == hourly_detector.detect(batch).tolist()
+
+    def test_gaps_in_the_batch_do_not_shift_the_slots(
+        self, hourly_detector, hourly_flow
+    ):
+        batch = hourly_flow.iloc[10 * 24 :]
+        with_gaps = batch.drop(batch.index[[2, 5, 6, 11]])
+
+        anomalies = hourly_detector.detect(with_gaps)
+
+        pd.testing.assert_series_equal(
+            anomalies, hourly_detector.detect(batch)[with_gaps.index]
+        )
+
+    def test_coarser_grid_that_is_a_multiple_of_the_step(
+        self, hourly_detector, hourly_flow
+    ):
+        every_2_hours = hourly_flow.iloc[10 * 24 :: 2]
+
+        anomalies = hourly_detector.detect(every_2_hours)
+
+        assert anomalies[hourly_flow.index[10 * 24 + 18]]
+        pd.testing.assert_series_equal(
+            anomalies, hourly_detector.detect(hourly_flow)[every_2_hours.index]
+        )
+
+    def test_refuses_grid_shifted_by_half_a_step(self, hourly_detector, hourly_flow):
+        shifted = hourly_flow.shift(30, freq="min")
+        with pytest.raises(GridMismatchError, match="steps of 1h"):
+            hourly_detector.detect(shifted)
+
+    def test_refuses_finer_step(self, hourly_detector, hourly_flow):
+        every_30_min = hourly_flow.resample("30min").interpolate()
+        with pytest.raises(GridMismatchError, match="of 671 index values are"):
+            hourly_detector.detect(every_30_min)
+
+    def test_refuses_a_single_value_off_the_grid(self, hourly_detector, hourly_flow):
+        batch = hourly_flow.iloc[10 * 24 :]
+        jittered = batch.set_axis(
+            batch.index.where(
+                batch.index != batch.index[3], batch.index[3] + pd.Timedelta("1s")
+            )
+        )
+        with pytest.raises(GridMismatchError, match="1 of 96 index values is"):
+            hourly_detector.detect(jittered)
+
+    def test_refuses_another_kind_of_index(self, hourly_detector, hourly_flow):
+        with pytest.raises(GridMismatchError, match="RangeIndex|numeric index"):
+            hourly_detector.detect(hourly_flow.reset_index(drop=True))
+
+    def test_refuses_another_period_frequency(self, daily_cycle):
+        hourly = daily_cycle.set_axis(
+            pd.period_range("2020-01-01", periods=len(daily_cycle), freq="h")
+        )
+        detector = SeasonalProfileDetector(period=24).fit(hourly)
+        daily = hourly.iloc[:20].set_axis(
+            pd.period_range("2020-01-01", periods=20, freq="D")
+        )
+        with pytest.raises(GridMismatchError, match="freq h"):
+            detector.detect(daily)
+
+    def test_float_index_far_from_the_fit_data(self, daily_cycle):
+        index = pd.Index(np.arange(len(daily_cycle)) * 0.1)
+        flow = daily_cycle.set_axis(index)
+        detector = SeasonalProfileDetector(period=24).fit(flow.iloc[: 7 * 24])
+        batch = flow.iloc[10 * 24 :].copy()
+        batch.iloc[18] += 8.0
+        cycles_later = batch.set_axis(batch.index + 24 * 0.1 * 1000)
+
+        anomalies = detector.detect(cycles_later)
+
+        assert anomalies.iloc[18]
+        assert anomalies.tolist() == detector.detect(batch).tolist()
+
+    # --- Index: sorted; fit needs evenly spaced data to find the grid ---------
 
     @pytest.mark.parametrize(
         "index_name",
@@ -736,35 +867,53 @@ class TestSeasonalProfileDetector:
             "datetime_index_across_dst",
             "timedelta_index",
             "period_index",
+            "period_index_2h",
         ],
     )
-    def test_accepts_evenly_spaced_index(self, index_name, request, smooth_with_spike):
-        # 48 points, so period 12 gives the 4 cycles needed to evaluate a slot
+    def test_accepts_evenly_spaced_index(
+        self, index_name, request, smooth, smooth_with_spike
+    ):
+        # 48 points, so period 12 gives the 4 cycles needed in each slot
         index = request.getfixturevalue(index_name)
-        expected = SeasonalProfileDetector(period=12).detect(smooth_with_spike)
+        expected = (
+            SeasonalProfileDetector(period=12).fit(smooth).detect(smooth_with_spike)
+        )
         assert expected.iloc[24]  # the spike is flagged on the hourly index
 
-        result = SeasonalProfileDetector(period=12).detect(
-            smooth_with_spike.set_axis(index)
+        result = (
+            SeasonalProfileDetector(period=12)
+            .fit(smooth.set_axis(index))
+            .detect(smooth_with_spike.set_axis(index))
         )
         pd.testing.assert_index_equal(result.index, index)
         assert result.tolist() == expected.tolist()
 
-    def test_refuses_missing_timestamp(self, smooth, datetime_index_one_missing):
+    def test_detect_accepts_missing_timestamp(
+        self, smooth, smooth_with_spike, datetime_index_one_missing
+    ):
+        detector = SeasonalProfileDetector(period=12).fit(smooth)
+        with_gap = smooth_with_spike.drop(smooth_with_spike.index[20])
+        assert with_gap.index.equals(datetime_index_one_missing[:47])
+
+        assert detector.detect(with_gap).tolist() == (
+            detector.detect(smooth_with_spike)
+            .drop(smooth_with_spike.index[20])
+            .tolist()
+        )
+
+    def test_fit_refuses_missing_timestamp(self, smooth, datetime_index_one_missing):
         with pytest.raises(UnevenSpacingError, match=r"most common step \(1h\)"):
-            SeasonalProfileDetector(period=12).detect(
+            SeasonalProfileDetector(period=12).fit(
                 smooth.set_axis(datetime_index_one_missing)
             )
 
     def test_refuses_unsorted_index(self, smooth, unsorted_index):
         with pytest.raises(UnsortedIndexError):
-            SeasonalProfileDetector(period=12).detect(smooth.set_axis(unsorted_index))
+            SeasonalProfileDetector(period=12).fit(smooth.set_axis(unsorted_index))
 
     def test_refuses_date_strings(self, smooth, date_string_index):
         with pytest.raises(UnsupportedIndexError):
-            SeasonalProfileDetector(period=12).detect(
-                smooth.set_axis(date_string_index)
-            )
+            SeasonalProfileDetector(period=12).fit(smooth.set_axis(date_string_index))
 
     # --- Invalid arguments ----------------------------------------------------
 
