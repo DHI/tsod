@@ -33,8 +33,11 @@ def _gradient(data: SeriesData, backward: bool = False) -> pd.DataFrame:
     if steps.dtype.kind == "m":
         steps = steps / np.timedelta64(1, "s")
     df = data.frame
-    gap = np.full(min(len(df), 1), np.nan)  # no step at the end; none if empty
-    dt = np.concatenate([steps, gap] if backward else [gap, steps]).astype(float)
+    dt = np.full(len(df), np.nan)  # one entry per row
+    if backward:
+        dt[:-1] = steps  # row i: step to the next point; last row NaN
+    else:
+        dt[1:] = steps  # row i: step from the previous point; first row NaN
     change = df.diff(periods=-1 if backward else 1)
     if backward:
         change = -change  # earlier minus later: flip to keep the sign
