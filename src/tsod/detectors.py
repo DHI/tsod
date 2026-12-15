@@ -5,34 +5,46 @@ import pandas as pd
 import numpy as np
 
 from .base import Detector
+from .data import EvenlySpacedData, SeriesData, SortedData
 
 
-def _gradient(data: pd.DataFrame, periods: int = 1) -> pd.DataFrame:
+def _gradient(data: SeriesData, periods: int = 1) -> pd.DataFrame:
     """Rate of change per unit of the index.
 
-    Per second for a DatetimeIndex or TimedeltaIndex, per index unit for a
-    numeric index (per step for the default RangeIndex).
-    """
-    if not isinstance(data, pd.DataFrame):
-        raise TypeError("Input data must be a pandas.DataFrame.")
+    Per second for a DatetimeIndex or TimedeltaIndex, per base unit of the
+    frequency for a PeriodIndex (per month for monthly periods, per hour for
+    "2h"), per index unit for a numeric index (per step for the default
+    RangeIndex).
 
-    index = data.index
-    if isinstance(index, (pd.DatetimeIndex, pd.TimedeltaIndex)):
-        dt = index.to_series().diff(periods).dt.total_seconds()
-    elif pd.api.types.is_numeric_dtype(index):
-        dt = index.to_series().diff(periods).astype(float)
-    else:
-        raise ValueError(
-            "Gradient calculation requires a datetime, timedelta or numeric index. "
-            f"Got {type(index).__name__} with dtype {index.dtype} instead."
+    `data` must be `SortedData`, so every step between index values is
+    positive. Detectors that call this set `requires = SortedData`.
+    """
+    if not isinstance(data, SortedData):
+        raise TypeError(
+            f"_gradient requires SortedData, got {type(data).__name__}. Set "
+            "requires = SortedData on the detector."
         )
 
+    df = data.frame
+    index = df.index
+    if isinstance(index, (pd.DatetimeIndex, pd.TimedeltaIndex)):
+        dt = index.to_series().diff(periods).dt.total_seconds()
+    elif isinstance(index, pd.PeriodIndex):
+        # Ordinals count the frequency's base unit: hours for "2h" periods.
+        dt = (
+            pd.Series(index.astype("int64").to_numpy(), index=index)
+            .diff(periods)
+            .astype(float)
+        )
+    else:  # numeric, guaranteed by SortedData
+        dt = index.to_series().diff(periods).astype(float)
+
+    # Backward differences (periods < 0) have negative steps; flip them so
+    # the gradient keeps its sign.
     dt = dt * np.sign(periods)
-    if dt.min() < 1e-15:
-        raise ValueError("Index must be monotonically increasing")
 
     # Broadcast division with dataframe correctly
-    return data.diff(periods=periods).div(dt.to_numpy(), axis=0)
+    return df.diff(periods=periods).div(dt.to_numpy(), axis=0)
 
 
 class CombinedDetector(Detector, Sequence):
@@ -57,6 +69,9 @@ class CombinedDetector(Detector, Sequence):
     >>> detected_anomalies = anomaly_detector.detect(abnormal_data)
     """
 
+    # Each detector checks the data against its own `requires`.
+    requires = SeriesData
+
     def __init__(self, detectors: list[Detector]):
         super().__init__()
 
@@ -69,16 +84,17 @@ class CombinedDetector(Detector, Sequence):
 
         self._detectors: list[Detector] = detectors
 
-    def _fit(self, data: pd.Series):
+    def _fit(self, data: SeriesData):
         for detector in self._detectors:
-            detector.fit(data)
+            detector.fit(data.frame)
         return self
 
-    def _detect(self, data: pd.DataFrame) -> pd.DataFrame:
+    def _detect(self, data: SeriesData) -> pd.DataFrame:
+        # Each detector checks the data against its own requirements.
         # NaN handling: True | NaN -> True, False | NaN -> NaN
-        result = self._detectors[0].detect(data)
+        result = self._detectors[0].detect(data.frame)
         for detector in self._detectors[1:]:
-            result = result | detector.detect(data)
+            result = result | detector.detect(data.frame)
         return result
 
     def __getitem__(self, index):
@@ -122,6 +138,9 @@ class RangeDetector(Detector):
     >>> anomalies = detector.detect(abnormal_data)
     """
 
+    # Looks at each value on its own, so any index and any order will do.
+    requires = SeriesData
+
     def __init__(
         self,
         min_value: float = -np.inf,
@@ -147,31 +166,38 @@ class RangeDetector(Detector):
                 )
             self._quantiles = quantiles
 
-    def _fit(self, data: pd.Series):
-        quantiles = np.nanquantile(data, self._quantiles)
+    def _fit(self, data: SeriesData):
+        quantiles = np.nanquantile(data.series, self._quantiles)
         self._min = quantiles.min()
         self._max = quantiles.max()
 
         assert self._max >= self._min
         return self
 
-    def _detect(self, data: pd.DataFrame) -> pd.DataFrame:
+    def _detect(self, data: SeriesData) -> pd.DataFrame:
         """Detect anomalies outside range"""
+        df = data.frame
 
         if self._max is None:
-            return data < self._min
+            return df < self._min
 
         if self._min is None:
-            return data > self._max
+            return df > self._max
 
-        return (data < self._min) | (data > self._max)
+        return (df < self._min) | (df > self._max)
 
     def __str__(self):
         return f"{self.__class__.__name__}(min: {self._min:.1e}, max: {self._max:.1e})"
 
 
 class DiffDetector(Detector):
-    """Detect sudden shifts in data, irrespective of time axis.
+    """Detect jumps: changes between consecutive samples larger than `max_diff`.
+
+    The change is per sample, whatever the time between the samples: use it
+    for jumps in the value itself, such as a sensor offset or a step in water
+    level. The steps between samples may vary, so it also suits data logged
+    only when the value changes. A change across a gap counts as one jump.
+    For a rate of change per unit of time, use `GradientDetector`.
 
     Parameters
     ----------
@@ -183,8 +209,11 @@ class DiffDetector(Detector):
 
     See Also
     --------
-    GradientDetector : Similar functionality but considers actual time between data points.
+    GradientDetector : Change per unit of time instead of per sample.
     """
+
+    # Compares neighbouring values only, so the steps between them may vary.
+    requires = SortedData
 
     def __init__(self, max_diff: float = np.inf, direction: str = "both"):
         super().__init__()
@@ -198,8 +227,8 @@ class DiffDetector(Detector):
                 f"Selected direction, '{direction}' is not a valid direction. Valid directions are: {valid_directions}"
             )
 
-    def _fit(self, data):
-        data_diffs = data.diff()
+    def _fit(self, data: SeriesData):
+        data_diffs = data.series.diff()
 
         if self._direction == "positive":
             filtered_diffs = data_diffs[data_diffs >= 0]
@@ -211,13 +240,14 @@ class DiffDetector(Detector):
         self._max_diff = filtered_diffs.max() if not filtered_diffs.empty else 0
         return self
 
-    def _detect(self, data: pd.DataFrame) -> pd.DataFrame:
+    def _detect(self, data: SeriesData) -> pd.DataFrame:
+        diffs = data.frame.diff()
         if self._direction == "both":
-            return (data.diff()).abs() > self._max_diff
+            return diffs.abs() > self._max_diff
         elif self._direction == "positive":
-            return data.diff() > self._max_diff
+            return diffs > self._max_diff
         else:
-            return data.diff() < -self._max_diff
+            return diffs < -self._max_diff
 
     def __str__(self):
         return (
@@ -238,6 +268,8 @@ class RollingStandardDeviationDetector(Detector):
         If True, set the labels at the center of the window.
     """
 
+    requires = EvenlySpacedData
+
     def __init__(
         self, window_size: int = 10, max_std: float = np.inf, center: bool = True
     ):
@@ -248,16 +280,17 @@ class RollingStandardDeviationDetector(Detector):
         self._max_std: float = max_std
         self._center: bool = center
 
-    def _fit(self, data: pd.Series):
-        self._max_std = data.rolling(self._window_size).std().max()
+    def _fit(self, data: SeriesData):
+        self._max_std = data.series.rolling(self._window_size).std().max()
 
         return self
 
-    def _detect(self, data: pd.DataFrame) -> pd.DataFrame:
-        if data.empty:
-            return data.astype(bool)
+    def _detect(self, data: SeriesData) -> pd.DataFrame:
+        if data.frame.empty:
+            return data.frame.astype(bool)
         anomalies = (
-            data.rolling(self._window_size, center=self._center).std() > self._max_std
+            data.frame.rolling(self._window_size, center=self._center).std()
+            > self._max_std
         )
 
         # anomalies = anomalies.astype(int).diff() > 0  # only take positive edges
@@ -281,6 +314,9 @@ class ConstantValueDetector(Detector):
         Maximum variation (max - min) within window to consider constant.
     """
 
+    # Compares neighbouring values only, so the steps between them may vary.
+    requires = SortedData
+
     def __init__(self, window_size: int = 3, threshold: float = 1e-7):
         super().__init__()
 
@@ -301,17 +337,14 @@ class ConstantValueDetector(Detector):
     def window_size(self) -> int:
         return self._window_size
 
-    def _fit(self, data: pd.Series):
-        return self
-
-    def _detect(self, data: pd.DataFrame) -> pd.DataFrame:
+    def _detect(self, data: SeriesData) -> pd.DataFrame:
         """Detect constant values in single column or multiple columns."""
 
-        if data.empty:
-            return data.astype(bool)
+        if data.frame.empty:
+            return data.frame.astype(bool)
 
         # Apply detection to each column independently
-        return data.apply(self._detect_single_column, axis=0)
+        return data.frame.apply(self._detect_single_column, axis=0)
 
     def _detect_single_column(self, data: pd.Series) -> pd.Series:
         """Detect constant values in a single column."""
@@ -347,8 +380,9 @@ class ConstantGradientDetector(ConstantValueDetector):
 
     Typically caused by linear interpolation over a long interval.
 
-    The gradient is per second for a DatetimeIndex or TimedeltaIndex and per
-    index unit for a numeric index (per step for the default RangeIndex).
+    The gradient is per second for a DatetimeIndex or TimedeltaIndex, per base
+    unit of the frequency for a PeriodIndex (per hour for "2h"), and per index
+    unit for a numeric index (per step for the default RangeIndex).
 
     Parameters
     ----------
@@ -356,14 +390,17 @@ class ConstantGradientDetector(ConstantValueDetector):
         Minimum window size to consider as anomaly.
     """
 
+    requires = SortedData
+
     def __init__(self, window_size: int = 3):
         super().__init__(window_size=window_size)
 
-    def _detect(self, data: pd.DataFrame) -> pd.DataFrame:
+    def _detect(self, data: SeriesData) -> pd.DataFrame:
+        # Gradients account for the time between points, so spacing may vary
         gradient = _gradient(data, periods=1)
-        s1 = super()._detect(gradient)
+        s1 = gradient.apply(self._detect_single_column, axis=0)
         gradient = _gradient(data, periods=-1)
-        s2 = super()._detect(gradient)
+        s2 = gradient.apply(self._detect_single_column, axis=0)
         return s1 | s2
 
     def __str__(self):
@@ -373,17 +410,21 @@ class ConstantGradientDetector(ConstantValueDetector):
 class GradientDetector(Detector):
     """Detect abrupt changes in time series data.
 
-    The rate of change is per second for a DatetimeIndex or TimedeltaIndex and
-    per index unit for a numeric index (per step for the default RangeIndex).
+    The rate of change is per second for a DatetimeIndex or TimedeltaIndex, per
+    base unit of the frequency for a PeriodIndex (per hour for "2h"), and per
+    index unit for a numeric index (per step for the default RangeIndex).
 
     Parameters
     ----------
     max_gradient : float, default=np.inf
-        Maximum rate of change, per second or per index unit (see above).
+        Maximum rate of change, per second, period unit or index unit (see
+        above).
     direction : {'both', 'positive', 'negative'}, default='both'
         Direction of change to detect. 'positive' detects only increases,
         'negative' detects only decreases, 'both' detects changes in either direction.
     """
+
+    requires = SortedData
 
     def __init__(self, max_gradient: float = np.inf, direction: str = "both"):
         super().__init__()
@@ -398,9 +439,9 @@ class GradientDetector(Detector):
                  Valid directions are: {valid_directions}"""
             )
 
-    def _fit(self, data: pd.Series):
+    def _fit(self, data: SeriesData):
         """Set max gradient based on data."""
-        gradients = _gradient(data.to_frame())
+        gradients = _gradient(data)
 
         # Filter based on direction
         if self._direction == "positive":
@@ -415,7 +456,7 @@ class GradientDetector(Detector):
         )
         return self
 
-    def _detect(self, data: pd.DataFrame) -> pd.DataFrame:
+    def _detect(self, data: SeriesData) -> pd.DataFrame:
         gradient = _gradient(data)
         if self._direction == "negative":
             return gradient < -self._max_gradient
