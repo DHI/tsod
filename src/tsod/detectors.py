@@ -485,7 +485,8 @@ class SeasonalProfileDetector(Detector):
     This catches values that are normal for the series as a whole but not at that
     point in the cycle, e.g. daytime flow at night. The profile is built from the
     data passed to ``detect``, so no ``fit`` is needed and the cycle phase is always
-    consistent. The data must be regularly sampled.
+    consistent. A slot is a position counted in steps, so the data must be evenly
+    spaced: `detect` raises `UnevenSpacingError` otherwise.
 
     Parameters
     ----------

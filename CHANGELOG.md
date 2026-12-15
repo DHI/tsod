@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- `SeasonalProfileDetector`: flags values that are unusual for their position in a repeating cycle (e.g. daytime flow at night), from the slot medians and a robust spread shared by all slots. It requires evenly spaced data.
 - User guide page "Custom detectors": how to write a detector, and how to migrate one written for tsod 0.3.
 - Data categories (`tsod.data`): `fit()` and `detect()` sort input into `SeriesData`, `IndexedData`, `SortedData` or `EvenlySpacedData`, and each detector declares the category it needs in the class attribute `requires`.
 
