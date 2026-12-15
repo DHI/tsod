@@ -12,7 +12,7 @@ wherever a more general one is accepted::
         └── SortedData        index strictly increasing (no duplicates, no NaN)
             └── EvenlySpacedData  steps between index values are equal
 
-`SortedData.steps` gives the steps between index values, in one unit per kind
+`SortedData._steps` gives the steps between index values, in one unit per kind
 of index (see its docstring); detectors that look at the index use it, so
 every detector reads steps the same way.
 
@@ -95,8 +95,12 @@ class SortedData(IndexedData):
     """Data whose index is strictly increasing: no duplicates, no NaN or NaT."""
 
     @property
-    def steps(self) -> np.ndarray:
+    def _steps(self) -> np.ndarray:
         """The steps between consecutive index values, one fewer than values.
+
+        Detectors read steps from here, never from the index directly, so all
+        use the same unit. Private until the unit for calendar frequencies on
+        a DatetimeIndex is decided (issues #110, #112).
 
         All positive, as the index is strictly increasing. The unit depends on
         the index:
@@ -113,17 +117,17 @@ class SortedData(IndexedData):
         so two steps that are equal on paper may differ slightly; compare them
         with `is_evenly_spaced()`.
         """
-        steps, _ = self._steps
+        steps, _ = self._step_values
         index = self.frame.index
         if isinstance(index, (pd.DatetimeIndex, pd.TimedeltaIndex)):
             return steps.view(f"m8[{index.unit}]")
         return steps
 
     @cached_property
-    def _steps(self) -> tuple[np.ndarray, float]:
+    def _step_values(self) -> tuple[np.ndarray, float]:
         """The index steps as numbers, and how much two equal steps may differ.
 
-        Time steps are integers in the resolution of the index (see `steps`),
+        Time steps are integers in the resolution of the index (see `_steps`),
         period steps count base units. Time and integer steps stay integers,
         exact also above 2**53: tolerance 0. A float value is off by at most
         1/2 ULP of the largest value M, and the subtraction adds at most 1 ULP
@@ -139,8 +143,8 @@ class SortedData(IndexedData):
         return steps, 4 * float(np.spacing(largest))
 
     def is_evenly_spaced(self) -> bool:
-        """Whether every step in `steps` is equal, up to float rounding."""
-        steps, tolerance = self._steps
+        """Whether every index step is equal, up to float rounding."""
+        steps, tolerance = self._step_values
         return bool(np.all(np.abs(steps - steps[:1]) <= tolerance))
 
 

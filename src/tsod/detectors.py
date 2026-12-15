@@ -9,7 +9,7 @@ from .data import EvenlySpacedData, SeriesData, SortedData
 
 
 def _gradient(data: SeriesData, backward: bool = False) -> pd.DataFrame:
-    """Rate of change per unit of `SortedData.steps`.
+    """Rate of change per unit of `SortedData._steps`.
 
     Per second for a DatetimeIndex or TimedeltaIndex, per base unit of the
     frequency for a PeriodIndex (per month for monthly periods, per hour for
@@ -29,7 +29,7 @@ def _gradient(data: SeriesData, backward: bool = False) -> pd.DataFrame:
             "requires = SortedData on the detector."
         )
 
-    steps = data.steps
+    steps = data._steps
     if steps.dtype.kind == "m":
         steps = steps / np.timedelta64(1, "s")
     df = data.frame
