@@ -71,7 +71,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="../site_libs/quarto-search/fuse.min.js"></script>
 <script src="../site_libs/quarto-search/quarto-search.js"></script>
 <meta name="quarto:offset" content="../">
-<link href="../user-guide/design.html" rel="next">
+<link href="../user-guide/custom-detectors.html" rel="next">
 <script src="../site_libs/quarto-html/quarto.js" type="module"></script>
 <script src="../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
 <script src="../site_libs/quarto-html/scrollable-regions/scrollable-regions.js" type="module"></script>
@@ -82,7 +82,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-e9411c3095cf9f0640e9e59bc3a826a2.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-fae47caf9e852e6e4b6ee8ceec8e0f71.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -195,6 +195,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </li>
         <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="../user-guide/custom-detectors.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Custom detectors</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="../user-guide/design.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">Design philosophy</span></a>
   </div>
@@ -212,6 +218,10 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#getting-started" id="toc-getting-started" class="nav-link active" data-scroll-target="#getting-started">Getting started</a>
   <ul class="collapse">
   <li><a href="#example" id="toc-example" class="nav-link" data-scroll-target="#example">Example</a></li>
+  <li><a href="#index-requirements" id="toc-index-requirements" class="nav-link" data-scroll-target="#index-requirements">Index requirements</a>
+  <ul class="collapse">
+  <li><a href="#uneven-data" id="toc-uneven-data" class="nav-link" data-scroll-target="#uneven-data">Uneven data</a></li>
+  </ul></li>
   <li><a href="#saving-and-loading" id="toc-saving-and-loading" class="nav-link" data-scroll-target="#saving-and-loading">Saving and loading</a></li>
   </ul></li>
   </ul>
@@ -254,7 +264,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </ol>
 <section id="example" class="level2">
 <h2 class="anchored" data-anchor-id="example">Example</h2>
-<div id="f64d2127" class="cell">
+<div id="20e63a6b" class="cell">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> pandas <span class="im">as</span> pd</span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> tsod <span class="im">import</span> RangeDetector</span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>rd <span class="op">=</span> RangeDetector(max_value<span class="op">=</span><span class="fl">2.0</span>)</span>
@@ -262,22 +272,43 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>anom <span class="op">=</span> rd.detect(data)</span>
 <span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>anom</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
-<div id="f69a9c93" class="cell">
+<div id="70610f45" class="cell">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>data[anom] <span class="co"># get anomalous data</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
-<div id="89a527bb" class="cell">
+<div id="e58b52f0" class="cell">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>data[<span class="op">~</span>anom]  <span class="co"># get normal data</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
+</section>
+<section id="index-requirements" class="level2">
+<h2 class="anchored" data-anchor-id="index-requirements">Index requirements</h2>
+<p>Every detector except <code>RangeDetector</code> needs a <a href="https://pandas.pydata.org/docs/reference/api/pandas.DatetimeIndex.html#pandas.DatetimeIndex"><code>pandas.DatetimeIndex</code></a>, <a href="https://pandas.pydata.org/docs/reference/api/pandas.TimedeltaIndex.html#pandas.TimedeltaIndex"><code>pandas.TimedeltaIndex</code></a>, <a href="https://pandas.pydata.org/docs/reference/api/pandas.PeriodIndex.html#pandas.PeriodIndex"><code>pandas.PeriodIndex</code></a> or numeric index (such as the default <code>RangeIndex</code>); other indexes raise <code>UnsupportedIndexError</code>. Convert date strings first, e.g.&nbsp;with <code>data.set_axis(pd.to_datetime(data.index))</code>. <code>RangeDetector</code> looks at each value on its own and accepts any index.</p>
+<p>Detectors that compare neighbouring points also need a strictly increasing index. They raise <code>UnsortedIndexError</code> for an unsorted index or one holding NaN/NaT, and <code>DuplicateIndexError</code> when an index value occurs more than once. Combine repeated timestamps first, e.g.&nbsp;by averaging them:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>data <span class="op">=</span> data.groupby(level<span class="op">=</span><span class="dv">0</span>).mean()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Only <code>RangeDetector</code> accepts data in any order and with duplicates.</p>
+<section id="uneven-data" class="level3">
+<h3 class="anchored" data-anchor-id="uneven-data">Uneven data</h3>
+<p><code>RollingStandardDeviationDetector</code> and <code>HampelDetector</code> count data points in a window rather than time, so they require evenly spaced data: every step between index values must be equal. Missing samples and clock jitter raise <code>UnevenSpacingError</code>. Steps of a float index may differ by floating-point rounding only, so a float index with step 0.1 counts as evenly spaced. The error says how many steps differ from the most common step, and where the first one is.</p>
+<p>Make the steps equal before detection. How depends on what the values measure:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a>level <span class="op">=</span> level.resample(<span class="st">"10min"</span>).mean()  <span class="co"># a state, such as water level: average</span></span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>rain <span class="op">=</span> rain.resample(<span class="st">"10min"</span>).<span class="bu">sum</span>(min_count<span class="op">=</span><span class="dv">1</span>)  <span class="co"># a total, such as rainfall: add up</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Resampling leaves NaN where samples are missing. Without <code>min_count=1</code>, <code>sum()</code> would give 0 for them instead, which reads as a dry period.</p>
+<p>For an integer or float index, reindex onto a fixed step, e.g.&nbsp;<code>data.reindex(range(0, 50, 10))</code>. This keeps only the values whose index lies on the new steps: a value at 21 is dropped.</p>
+<p>Calendar steps are not of equal length in time. Months have 28 to 31 days, and a day across a DST change has 23 or 25 hours, so monthly data and daily data with a time zone raise. Use periods for them, or drop the time zone:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a>monthly <span class="op">=</span> monthly.to_period(<span class="st">"M"</span>)</span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>daily <span class="op">=</span> daily.tz_localize(<span class="va">None</span>)  <span class="co"># or daily.to_period("D")</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>GradientDetector</code> and <code>ConstantGradientDetector</code> use the time between points, and <code>DiffDetector</code> and <code>ConstantValueDetector</code> only compare neighbouring values, so all four accept uneven spacing.</p>
+<p><code>DiffDetector</code> finds jumps: a change from one sample to the next larger than <code>max_diff</code>, whatever the time between them. A change across a gap counts as one jump. For a rate of change per unit of time, such as a level rising too fast, use <code>GradientDetector</code>.</p>
+</section>
 </section>
 <section id="saving-and-loading" class="level2">
 <h2 class="anchored" data-anchor-id="saving-and-loading">Saving and loading</h2>
 <p>Save a configured detector</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>cd <span class="op">=</span> CombinedDetector([ConstantValueDetector(), RangeDetector()])</span>
-<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>cd.fit(normal_data)</span>
-<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>cd.save(<span class="st">"detector.joblib"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a>cd <span class="op">=</span> CombinedDetector([ConstantValueDetector(), RangeDetector()])</span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a>cd.fit(normal_data)</span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>cd.save(<span class="st">"detector.joblib"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>… and then later load it from disk</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a>my_detector <span class="op">=</span> tsod.load(<span class="st">"detector.joblib"</span>)</span>
-<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>my_detector.detect(some_data)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a>my_detector <span class="op">=</span> tsod.load(<span class="st">"detector.joblib"</span>)</span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a>my_detector.detect(some_data)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 
 
 </section>
@@ -764,8 +795,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <div class="nav-page nav-page-previous">
   </div>
   <div class="nav-page nav-page-next">
-      <a href="../user-guide/design.html" class="pagination-link" aria-label="Design philosophy">
-        <span class="nav-page-text">Design philosophy</span> <i class="bi bi-arrow-right-short"></i>
+      <a href="../user-guide/custom-detectors.html" class="pagination-link" aria-label="Custom detectors">
+        <span class="nav-page-text">Custom detectors</span> <i class="bi bi-arrow-right-short"></i>
       </a>
   </div>
 </nav>
