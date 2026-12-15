@@ -121,7 +121,7 @@ class SortedData(IndexedData):
 
 
 class EvenlySpacedData(SortedData):
-    """Sorted data whose index steps are all exactly equal."""
+    """Sorted data whose index steps are all equal (float steps up to rounding)."""
 
 
 def categorize(frame: pd.DataFrame) -> SeriesData:

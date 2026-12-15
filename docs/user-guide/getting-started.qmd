@@ -56,7 +56,7 @@ Only `RangeDetector` accepts data in any order and with duplicates.
 
 ### Uneven data
 
-`RollingStandardDeviationDetector` and `HampelDetector` count data points in a window rather than time, so they require evenly spaced data: every step between index values must be exactly equal. Missing samples and clock jitter raise `UnevenSpacingError`. A float index is evenly spaced only when its step is a binary fraction (0.5, not 0.1). The error says how many steps differ from the most common step, and where the first one is.
+`RollingStandardDeviationDetector` and `HampelDetector` count data points in a window rather than time, so they require evenly spaced data: every step between index values must be equal. Missing samples and clock jitter raise `UnevenSpacingError`. Steps of a float index may differ by floating-point rounding only, so a float index with step 0.1 counts as evenly spaced. The error says how many steps differ from the most common step, and where the first one is.
 
 Make the steps equal before detection. How depends on what the values measure:
 
