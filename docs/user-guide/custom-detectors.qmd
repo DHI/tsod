@@ -15,12 +15,12 @@ If you wrote a detector for tsod 0.3 or earlier, it has to be updated: see [Migr
 Writing a detector
 ------------------
 
-Implement `_detect()`, and optionally `_fit()`, and set `requires` to the data category the detector needs. Do not override `fit()` or `detect()`: they check the input and convert between Series and DataFrame for you.
+Implement `_detect()`, and optionally `_fit()` and `_check_fit_data()`, and set `requires` to the data category the detector needs. Do not override `fit()` or `detect()`: they check the input and convert between Series and DataFrame for you.
 
 ```python
 import pandas as pd
 
-from tsod.base import Detector
+from tsod.base import Detector, require_consecutive_finite
 from tsod.data import EvenlySpacedData, SeriesData
 
 
@@ -33,9 +33,8 @@ class JumpDetector(Detector):
         super().__init__()
         self._max_jump = max_jump
 
-    @property
-    def fit_window(self) -> int:
-        return 2  # one jump needs two neighbouring values
+    def _check_fit_data(self, data: SeriesData) -> None:
+        require_consecutive_finite(self, data.series, 2)  # one jump needs two neighbours
 
     def _fit(self, data: SeriesData):
         self._max_jump = data.series.diff().abs().max()
@@ -80,9 +79,15 @@ Keep the hint `data: SeriesData` in `_fit()` and `_detect()` even when `requires
 
 ### Too little data to fit
 
-A detector that learns a threshold in `_fit()` learns `NaN` from data that is too short or has too many missing values, and then flags nothing. To refuse such data, return from the property `fit_window` how many consecutive finite values (not NaN, not infinite) `_fit()` needs to learn one value: 1 for a threshold on the values themselves (like `RangeDetector`), 2 for differences between neighbours (like `DiffDetector`), the window size for a rolling window (like `RollingStandardDeviationDetector`). `fit()` raises `ValueError` before `_fit()` runs when the data has no run of that many finite values.
+A detector that learns a threshold in `_fit()` learns `NaN` from data that is too short or has too many missing values, and then flags nothing. To refuse such data, override `_check_fit_data(data)` and raise `ValueError` there. `fit()` calls it after checking the data against `requires` and before `_fit()`, so `_fit()` only learns. The default checks nothing, which suits a detector whose `_fit()` learns nothing.
 
-The default, `None`, checks nothing: use it when `_fit()` learns nothing, or when it needs data spread out in a way a single run doesn't describe, and check the data in `_fit()` instead.
+Most detectors learn from runs of neighbouring values. For them, call `require_consecutive_finite(self, data.series, n)` from `tsod.base`, with `n` the number of consecutive finite values (not NaN, not infinite) one learned value needs: 1 for a threshold on the values themselves (like `RangeDetector`), 2 for differences between neighbours (like `DiffDetector`), the window size for a rolling window (like `RollingStandardDeviationDetector`). It raises with the same message as the built-in detectors:
+
+```text
+JumpDetector.fit() needs at least 2 consecutive finite values; got 3 points, 2 finite.
+```
+
+A detector that needs its data spread out differently, such as enough values in every slot of a cycle, writes its own check in `_check_fit_data`. Start the message with `<Detector>.fit() needs`, as the helper does.
 
 ### Calling `super()`
 
