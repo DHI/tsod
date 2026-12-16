@@ -1,6 +1,6 @@
 # ADR-005: Data categories checked against a `requires` attribute
 
-**Status**: Accepted
+**Status**: Accepted, amended by [ADR-006](006-time-zones-and-calendar-frequencies.md)
 
 **Date**: 2026-12
 
