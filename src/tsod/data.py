@@ -101,13 +101,23 @@ class SortedData(IndexedData):
         return steps, 4 * float(np.spacing(largest))
 
     def is_evenly_spaced(self) -> bool:
-        """Whether every index step is equal, up to float rounding."""
+        """Whether every index step is equal, up to float rounding.
+
+        A DatetimeIndex with `freq` set is also evenly spaced: each step is
+        one period, such as a month. tsod never infers `freq`.
+        """
+        if isinstance(self.frame.index, pd.DatetimeIndex) and self.frame.index.freq:
+            return True
         steps, tolerance = self._steps
         return bool(np.all(np.abs(steps - steps[:1]) <= tolerance))
 
 
 class EvenlySpacedData(SortedData):
-    """Sorted data whose index steps are all equal (float steps up to rounding)."""
+    """Sorted data whose index steps are all equal (float steps up to rounding).
+
+    A DatetimeIndex with a frequency set also counts: its steps are equal
+    periods of that frequency, such as months, not equal durations.
+    """
 
 
 def categorize(frame: pd.DataFrame) -> SeriesData:
