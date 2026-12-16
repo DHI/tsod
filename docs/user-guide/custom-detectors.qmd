@@ -33,6 +33,10 @@ class JumpDetector(Detector):
         super().__init__()
         self._max_jump = max_jump
 
+    @property
+    def fit_window(self) -> int:
+        return 2  # one jump needs two neighbouring values
+
     def _fit(self, data: SeriesData):
         self._max_jump = data.series.diff().abs().max()
         return self
@@ -73,6 +77,12 @@ The categories are nested, so evenly spaced data is also sorted data, sorted dat
 Without `requires`, a detector accepts `IndexedData`. Set `requires = SeriesData` only if the detector never reads the index. A subclass inherits its parent's `requires` and can set its own, e.g. `ConstantGradientDetector` inherits `SortedData` from its parent `ConstantValueDetector`.
 
 Keep the hint `data: SeriesData` in `_fit()` and `_detect()` even when `requires` is narrower. A narrower hint such as `data: EvenlySpacedData` makes type checkers report an incompatible override, and it adds nothing: all categories have the same attributes.
+
+### Too little data to fit
+
+A detector that learns a threshold in `_fit()` learns `NaN` from data that is too short or has too many missing values, and then flags nothing. To refuse such data, return from the property `fit_window` how many consecutive finite values (not NaN, not infinite) `_fit()` needs to learn one value: 1 for a threshold on the values themselves (like `RangeDetector`), 2 for differences between neighbours (like `DiffDetector`), the window size for a rolling window (like `RollingStandardDeviationDetector`). `fit()` raises `ValueError` before `_fit()` runs when the data has no run of that many finite values.
+
+The default, `None`, checks nothing: use it when `_fit()` learns nothing, or when it needs data spread out in a way a single run doesn't describe, and check the data in `_fit()` instead.
 
 ### Calling `super()`
 
