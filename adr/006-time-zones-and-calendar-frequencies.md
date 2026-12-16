@@ -1,6 +1,6 @@
 # ADR-006: Time zones and calendar frequencies are stated by the user
 
-**Status**: Draft
+**Status**: Accepted
 
 **Date**: 2026-12
 
@@ -89,4 +89,3 @@ Not done yet:
 - `DuplicateIndexError`: replace the `groupby` hint with the facts.
 - User guide: rewrite the calendar section around `freq` and `asfreq`, and drop the `daily.tz_localize(None)` advice. Add naive local time. Explain when repeated timestamps can be averaged and when they are a DST change.
 - CLAUDE.md: update "monthly periods are even, monthly timestamps are not".
-- When this ADR is accepted, set the status of ADR-005 to "Accepted, amended by ADR-006".
