@@ -63,17 +63,19 @@ Relative time (a `TimedeltaIndex` or a numeric index) needs no conversion if it 
 
 ## Consequences
 
-**Positive**: Output of `resample()` with a calendar frequency is accepted without conversion. tsod needs no time zone code and no frequency inference. No error suggests a step that gives wrong values.
+**Positive**:
+
+- Output of `resample()` with a calendar frequency (monthly, yearly, weekly, business days) is accepted without conversion.
+- Data with gaps and naive local time across a DST change still raise. pandas refuses a `freq` that does not match the index.
+- tsod needs no time zone code and no frequency inference.
 
 **Negative**:
 
-- "Evenly spaced" gets a second meaning for a `DatetimeIndex`: equal elapsed steps, or a frequency set on the index. A set `freq` is trusted as the user's statement, also an unusual one such as business hours.
-- `freq` is lost when data is read from a file, and `tz_localize` with a DST time zone drops it. Users set it again, e.g. with `asfreq("D")` after localizing daily data.
-- Steps of `EvenlySpacedData` with a calendar frequency are equal periods, not equal durations. A detector that needs a fixed elapsed duration per step must not rely on `EvenlySpacedData` alone, and must use the elapsed time between points, as the Gradient detectors do.
-- Users must know which time zone their data is in, and convert it themselves.
-- tsod cannot detect every DST problem. Gradient detectors accept the 2 h step in spring, and an overwritten hour in autumn leaves no trace. Only the guide can warn about these.
-- `ambiguous="infer"` raises when the repeated hour was overwritten. The user must then choose, e.g. `ambiguous="NaT"`, then drop that row and resample the gap it leaves.
-- The pattern recognition is extra code to maintain.
+- "Evenly spaced" gets a second meaning for a `DatetimeIndex`: equal elapsed steps, or a frequency set on the index. With a calendar frequency, steps are equal periods, not equal durations. A detector that needs a fixed duration per step must use the elapsed time between points.
+- `freq` is lost when data is read from a file, and `tz_localize` with a DST time zone drops it. Users set it again with `asfreq()`.
+- The pattern recognition in `UnevenSpacingError` is extra code to maintain.
+
+**Limits that apply to every option**: users must know which time zone their data is in. Some DST problems leave no trace in the data (the 2 h step in spring for Gradient detectors, an overwritten hour in autumn), so only the user guide can warn about them.
 
 **Reversal**: adding inferred frequencies or a `tz` argument later would not break existing code. Removing the `freq` rule would break users who rely on it.
 
