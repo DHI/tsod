@@ -35,6 +35,14 @@ class NoFit(Detector):
         return data.frame > 0
 
 
+class NeedsTwo(Recorder):
+    """Needs 2 consecutive finite values to fit."""
+
+    @property
+    def fit_window(self) -> int:
+        return 2
+
+
 # --- Abstract class ------------------------------------------------------------
 
 
@@ -84,6 +92,48 @@ def test_fit_on_several_columns(alternating_sign):
     frame = pd.DataFrame({"a": alternating_sign, "b": alternating_sign})
     with pytest.raises(ValueError, match="exactly one column"):
         Recorder().fit(frame)
+
+
+# --- fit_window ------------------------------------------------------------------
+
+
+def test_default_fit_window_checks_nothing():
+    detector = Recorder().fit(pd.Series([np.nan, np.nan]))
+    assert detector.fitted_on.series.isna().all()
+
+
+def test_fit_with_a_run_of_fit_window_values():
+    data = pd.Series([1.0, np.nan, 2.0, 3.0, np.nan])
+    detector = NeedsTwo().fit(data)
+    pd.testing.assert_series_equal(detector.fitted_on.series, data, check_names=False)
+
+
+@pytest.mark.parametrize(
+    "values",
+    [[1.0, np.nan, 2.0, np.nan, 3.0], [1.0, np.inf, 2.0, -np.inf, 3.0]],
+    ids=["nan", "inf"],
+)
+def test_fit_without_a_run_of_fit_window_values_raises(values):
+    detector = NeedsTwo()
+    with pytest.raises(
+        ValueError,
+        match=r"NeedsTwo.fit\(\) needs at least 2 consecutive finite values; "
+        "got 5 points, 3 finite.",
+    ):
+        detector.fit(pd.Series(values))
+    assert not hasattr(detector, "fitted_on")
+
+
+def test_fit_window_of_one_on_one_missing_point():
+    class NeedsOne(Recorder):
+        @property
+        def fit_window(self) -> int:
+            return 1
+
+    with pytest.raises(
+        ValueError, match="needs at least 1 finite value; got 1 point, 0 finite."
+    ):
+        NeedsOne().fit(pd.Series([np.nan]))
 
 
 # --- detect ----------------------------------------------------------------------

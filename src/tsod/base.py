@@ -112,6 +112,21 @@ class Detector(ABC):
     requires: ClassVar[type[SeriesData]] = IndexedData
     """The data category `_fit()` and `_detect()` need."""
 
+    @property
+    def fit_window(self) -> int | None:
+        """Consecutive finite values `_fit()` needs to learn one value.
+
+        `fit()` raises `ValueError` before calling `_fit()` when the data has
+        no run of this many consecutive finite values (not NaN, not infinite).
+        None, the default, means there is nothing to check: `_fit()` learns
+        nothing, or checks its data itself.
+
+        Returns
+        -------
+        int or None
+        """
+        return None
+
     def fit(self, data: Union[pd.Series, pd.DataFrame]) -> Self:
         """Set detector parameters based on data.
 
@@ -131,8 +146,25 @@ class Detector(ABC):
         if df.shape[1] != 1:
             raise ValueError("Input DataFrame must contain exactly one column.")
 
-        self._fit(self._prepare(df))
+        prepared = self._prepare(df)
+        self._check_fit_window(prepared.series)
+        self._fit(prepared)
         return self
+
+    def _check_fit_window(self, series: pd.Series) -> None:
+        """Raise ValueError if `series` has no run of `fit_window` finite values."""
+        n = self.fit_window
+        if n is None:
+            return
+        finite = pd.Series(np.isfinite(series.to_numpy(dtype=float, na_value=np.nan)))
+        if (finite.rolling(n).sum() == n).any():
+            return
+        needs = "1 finite value" if n == 1 else f"{n} consecutive finite values"
+        points = "point" if len(series) == 1 else "points"
+        raise ValueError(
+            f"{type(self).__name__}.fit() needs at least {needs}; "
+            f"got {len(series)} {points}, {finite.sum()} finite."
+        )
 
     def _fit(self, data: SeriesData):
         # Default implementation is a NoOp
