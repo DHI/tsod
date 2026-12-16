@@ -8,25 +8,6 @@ from .base import Detector
 from .data import EvenlySpacedData, SeriesData, SortedData
 
 
-def _check_learned(
-    detector: Detector, values: pd.Series, data: pd.Series, n: int, name: str
-) -> None:
-    """Raise ValueError if fit() found no values to learn `name` from.
-
-    `values` are the values the threshold is learned from (differences,
-    gradients, rolling standard deviations, ...): NaN where they cannot be
-    computed. `n` is the number of consecutive non-NaN points one value needs.
-    """
-    if values.notna().to_numpy().any():
-        return
-    needs = "1 non-NaN value" if n == 1 else f"{n} consecutive non-NaN values"
-    points = "point" if len(data) == 1 else "points"
-    raise ValueError(
-        f"{type(detector).__name__}.fit() needs at least {needs} to learn {name}; "
-        f"got {len(data)} {points}, {data.notna().sum()} non-NaN."
-    )
-
-
 def _gradient(data: SeriesData, periods: int = 1) -> pd.DataFrame:
     """Rate of change per unit of the index.
 
@@ -185,8 +166,12 @@ class RangeDetector(Detector):
                 )
             self._quantiles = quantiles
 
+    @property
+    def fit_window(self) -> int:
+        """fit() needs 1 finite value to learn min and max."""
+        return 1
+
     def _fit(self, data: SeriesData):
-        _check_learned(self, data.series, data.series, 1, "min and max")
         quantiles = np.nanquantile(data.series, self._quantiles)
         self._min = quantiles.min()
         self._max = quantiles.max()
@@ -247,9 +232,13 @@ class DiffDetector(Detector):
                 f"Selected direction, '{direction}' is not a valid direction. Valid directions are: {valid_directions}"
             )
 
+    @property
+    def fit_window(self) -> int:
+        """fit() needs 2 consecutive finite values to learn max_diff."""
+        return 2
+
     def _fit(self, data: SeriesData):
         data_diffs = data.series.diff()
-        _check_learned(self, data_diffs, data.series, 2, "max_diff")
 
         if self._direction == "positive":
             filtered_diffs = data_diffs[data_diffs >= 0]
@@ -301,9 +290,13 @@ class RollingStandardDeviationDetector(Detector):
         self._max_std: float = max_std
         self._center: bool = center
 
+    @property
+    def fit_window(self) -> int:
+        """fit() needs window_size consecutive finite values to learn max_std."""
+        return self._window_size
+
     def _fit(self, data: SeriesData):
         stds = data.series.rolling(self._window_size).std()
-        _check_learned(self, stds, data.series, self._window_size, "max_std")
         self._max_std = stds.max()
 
         return self
@@ -462,10 +455,14 @@ class GradientDetector(Detector):
                  Valid directions are: {valid_directions}"""
             )
 
+    @property
+    def fit_window(self) -> int:
+        """fit() needs 2 consecutive finite values to learn max_gradient."""
+        return 2
+
     def _fit(self, data: SeriesData):
         """Set max gradient based on data."""
         gradients = _gradient(data)
-        _check_learned(self, gradients.iloc[:, 0], data.series, 2, "max_gradient")
 
         # Filter based on direction
         if self._direction == "positive":
