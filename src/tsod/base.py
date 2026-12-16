@@ -22,6 +22,7 @@ from .data import (
     SortedData,
     categorize,
 )
+from .fit_requirements import FitRequirement
 
 
 def load(path: Union[str, Path]):
@@ -92,38 +93,6 @@ def _uneven_steps(data: SortedData) -> str:
     )
 
 
-def require_consecutive_finite(detector: "Detector", series: pd.Series, n: int) -> None:
-    """Raise ValueError unless `series` has `n` consecutive finite values.
-
-    For `Detector._check_fit_data`: a detector whose `_fit()` learns from runs
-    of neighbouring values (differences, rolling windows) needs at least one
-    run of `n` values that are neither NaN nor infinite.
-
-    Parameters
-    ----------
-    detector : Detector
-        The detector being fitted, named in the message.
-    series : pd.Series
-        The data to fit on.
-    n : int
-        Consecutive finite values one learned value needs, at least 1.
-
-    Raises
-    ------
-    ValueError
-        If `series` has no run of `n` consecutive finite values.
-    """
-    finite = pd.Series(np.isfinite(series.to_numpy(dtype=float, na_value=np.nan)))
-    if (finite.rolling(n).sum() == n).any():
-        return
-    needs = "1 finite value" if n == 1 else f"{n} consecutive finite values"
-    points = "point" if len(series) == 1 else "points"
-    raise ValueError(
-        f"{type(detector).__name__}.fit() needs at least {needs}; "
-        f"got {len(series)} {points}, {finite.sum()} finite."
-    )
-
-
 class Detector(ABC):
     """Base class for detectors.
 
@@ -144,18 +113,19 @@ class Detector(ABC):
     requires: ClassVar[type[SeriesData]] = IndexedData
     """The data category `_fit()` and `_detect()` need."""
 
-    def _check_fit_data(self, data: SeriesData) -> None:
-        """Raise ValueError if `data` is too little for `_fit()` to learn from.
+    @property
+    def fit_requirement(self) -> FitRequirement | None:
+        """What `fit()` needs from the data, checked before `_fit()`.
 
-        `fit()` calls this after checking `data` against `requires` and before
-        `_fit()`. The default checks nothing. Detectors that learn a threshold
-        override it, typically calling `require_consecutive_finite`.
+        `fit()` raises `ValueError` when the data does not meet it. None, the
+        default, checks nothing: `_fit()` learns nothing. See
+        `tsod.fit_requirements`.
 
-        Parameters
-        ----------
-        data : SeriesData
-            The data passed to `_fit()`; read the values from `data.series`.
+        Returns
+        -------
+        FitRequirement or None
         """
+        return None
 
     def fit(self, data: Union[pd.Series, pd.DataFrame]) -> Self:
         """Set detector parameters based on data.
@@ -177,7 +147,11 @@ class Detector(ABC):
             raise ValueError("Input DataFrame must contain exactly one column.")
 
         prepared = self._prepare(df)
-        self._check_fit_data(prepared)
+        requirement = self.fit_requirement
+        if requirement is not None:
+            unmet = requirement.unmet(prepared)
+            if unmet is not None:
+                raise ValueError(f"{type(self).__name__}.fit() needs {unmet}")
         self._fit(prepared)
         return self
 

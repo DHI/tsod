@@ -12,9 +12,10 @@ import pandas as pd
 import pytest
 
 import tsod
-from tsod.base import Detector, require_consecutive_finite
+from tsod.base import Detector
 from tsod.custom_exceptions import WrongInputDataTypeError
 from tsod.data import EvenlySpacedData
+from tsod.fit_requirements import FitRequirement
 
 
 class Recorder(Detector):
@@ -35,12 +36,24 @@ class NoFit(Detector):
         return data.frame > 0
 
 
-class Refuses(Recorder):
-    """Records the data `_check_fit_data` gets, then refuses it."""
+class NeverMet(FitRequirement):
+    """Records the data it checks, and is never met."""
 
-    def _check_fit_data(self, data):
+    def unmet(self, data):
         self.checked = data
-        raise ValueError("too little data")
+        return "something else"
+
+
+class Demanding(Recorder):
+    """Has a fit requirement that is never met."""
+
+    def __init__(self):
+        super().__init__()
+        self.requirement = NeverMet()
+
+    @property
+    def fit_requirement(self):
+        return self.requirement
 
 
 # --- Abstract class ------------------------------------------------------------
@@ -94,46 +107,20 @@ def test_fit_on_several_columns(alternating_sign):
         Recorder().fit(frame)
 
 
-# --- _check_fit_data and require_consecutive_finite ----------------------------
+# --- fit_requirement -------------------------------------------------------------
 
 
-def test_default_check_fit_data_checks_nothing():
+def test_default_fit_requirement_checks_nothing():
     detector = Recorder().fit(pd.Series([np.nan, np.nan]))
     assert detector.fitted_on.series.isna().all()
 
 
-def test_check_fit_data_runs_before_fit(alternating_sign):
-    detector = Refuses()
-    with pytest.raises(ValueError, match="too little data"):
+def test_unmet_fit_requirement_raises_before_fit(alternating_sign):
+    detector = Demanding()
+    with pytest.raises(ValueError, match=r"^Demanding.fit\(\) needs something else$"):
         detector.fit(alternating_sign)
-    assert isinstance(detector.checked, EvenlySpacedData)
+    assert isinstance(detector.requirement.checked, EvenlySpacedData)
     assert not hasattr(detector, "fitted_on")
-
-
-def test_require_consecutive_finite_accepts_one_run():
-    data = pd.Series([1.0, np.nan, 2.0, 3.0, np.nan])
-    require_consecutive_finite(Recorder(), data, 2)
-
-
-@pytest.mark.parametrize(
-    "values",
-    [[1.0, np.nan, 2.0, np.nan, 3.0], [1.0, np.inf, 2.0, -np.inf, 3.0]],
-    ids=["nan", "inf"],
-)
-def test_require_consecutive_finite_without_a_run_raises(values):
-    with pytest.raises(
-        ValueError,
-        match=r"Recorder.fit\(\) needs at least 2 consecutive finite values; "
-        "got 5 points, 3 finite.",
-    ):
-        require_consecutive_finite(Recorder(), pd.Series(values), 2)
-
-
-def test_require_one_finite_value_of_one_missing_point():
-    with pytest.raises(
-        ValueError, match="needs at least 1 finite value; got 1 point, 0 finite."
-    ):
-        require_consecutive_finite(Recorder(), pd.Series([np.nan]), 1)
 
 
 # --- detect ----------------------------------------------------------------------
