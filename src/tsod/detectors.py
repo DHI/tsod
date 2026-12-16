@@ -4,7 +4,7 @@ from collections.abc import Sequence
 import pandas as pd
 import numpy as np
 
-from .base import Detector
+from .base import Detector, require_consecutive_finite
 from .data import EvenlySpacedData, SeriesData, SortedData
 
 
@@ -166,10 +166,8 @@ class RangeDetector(Detector):
                 )
             self._quantiles = quantiles
 
-    @property
-    def fit_window(self) -> int:
-        """fit() needs 1 finite value to learn min and max."""
-        return 1
+    def _check_fit_data(self, data: SeriesData) -> None:
+        require_consecutive_finite(self, data.series, 1)
 
     def _fit(self, data: SeriesData):
         quantiles = np.nanquantile(data.series, self._quantiles)
@@ -232,10 +230,8 @@ class DiffDetector(Detector):
                 f"Selected direction, '{direction}' is not a valid direction. Valid directions are: {valid_directions}"
             )
 
-    @property
-    def fit_window(self) -> int:
-        """fit() needs 2 consecutive finite values to learn max_diff."""
-        return 2
+    def _check_fit_data(self, data: SeriesData) -> None:
+        require_consecutive_finite(self, data.series, 2)
 
     def _fit(self, data: SeriesData):
         data_diffs = data.series.diff()
@@ -290,10 +286,8 @@ class RollingStandardDeviationDetector(Detector):
         self._max_std: float = max_std
         self._center: bool = center
 
-    @property
-    def fit_window(self) -> int:
-        """fit() needs window_size consecutive finite values to learn max_std."""
-        return self._window_size
+    def _check_fit_data(self, data: SeriesData) -> None:
+        require_consecutive_finite(self, data.series, self._window_size)
 
     def _fit(self, data: SeriesData):
         stds = data.series.rolling(self._window_size).std()
@@ -455,10 +449,8 @@ class GradientDetector(Detector):
                  Valid directions are: {valid_directions}"""
             )
 
-    @property
-    def fit_window(self) -> int:
-        """fit() needs 2 consecutive finite values to learn max_gradient."""
-        return 2
+    def _check_fit_data(self, data: SeriesData) -> None:
+        require_consecutive_finite(self, data.series, 2)
 
     def _fit(self, data: SeriesData):
         """Set max gradient based on data."""

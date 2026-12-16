@@ -12,7 +12,7 @@ import pandas as pd
 import pytest
 
 import tsod
-from tsod.base import Detector
+from tsod.base import Detector, require_consecutive_finite
 from tsod.custom_exceptions import WrongInputDataTypeError
 from tsod.data import EvenlySpacedData
 
@@ -35,12 +35,12 @@ class NoFit(Detector):
         return data.frame > 0
 
 
-class NeedsTwo(Recorder):
-    """Needs 2 consecutive finite values to fit."""
+class Refuses(Recorder):
+    """Records the data `_check_fit_data` gets, then refuses it."""
 
-    @property
-    def fit_window(self) -> int:
-        return 2
+    def _check_fit_data(self, data):
+        self.checked = data
+        raise ValueError("too little data")
 
 
 # --- Abstract class ------------------------------------------------------------
@@ -94,18 +94,25 @@ def test_fit_on_several_columns(alternating_sign):
         Recorder().fit(frame)
 
 
-# --- fit_window ------------------------------------------------------------------
+# --- _check_fit_data and require_consecutive_finite ----------------------------
 
 
-def test_default_fit_window_checks_nothing():
+def test_default_check_fit_data_checks_nothing():
     detector = Recorder().fit(pd.Series([np.nan, np.nan]))
     assert detector.fitted_on.series.isna().all()
 
 
-def test_fit_with_a_run_of_fit_window_values():
+def test_check_fit_data_runs_before_fit(alternating_sign):
+    detector = Refuses()
+    with pytest.raises(ValueError, match="too little data"):
+        detector.fit(alternating_sign)
+    assert isinstance(detector.checked, EvenlySpacedData)
+    assert not hasattr(detector, "fitted_on")
+
+
+def test_require_consecutive_finite_accepts_one_run():
     data = pd.Series([1.0, np.nan, 2.0, 3.0, np.nan])
-    detector = NeedsTwo().fit(data)
-    pd.testing.assert_series_equal(detector.fitted_on.series, data, check_names=False)
+    require_consecutive_finite(Recorder(), data, 2)
 
 
 @pytest.mark.parametrize(
@@ -113,27 +120,20 @@ def test_fit_with_a_run_of_fit_window_values():
     [[1.0, np.nan, 2.0, np.nan, 3.0], [1.0, np.inf, 2.0, -np.inf, 3.0]],
     ids=["nan", "inf"],
 )
-def test_fit_without_a_run_of_fit_window_values_raises(values):
-    detector = NeedsTwo()
+def test_require_consecutive_finite_without_a_run_raises(values):
     with pytest.raises(
         ValueError,
-        match=r"NeedsTwo.fit\(\) needs at least 2 consecutive finite values; "
+        match=r"Recorder.fit\(\) needs at least 2 consecutive finite values; "
         "got 5 points, 3 finite.",
     ):
-        detector.fit(pd.Series(values))
-    assert not hasattr(detector, "fitted_on")
+        require_consecutive_finite(Recorder(), pd.Series(values), 2)
 
 
-def test_fit_window_of_one_on_one_missing_point():
-    class NeedsOne(Recorder):
-        @property
-        def fit_window(self) -> int:
-            return 1
-
+def test_require_one_finite_value_of_one_missing_point():
     with pytest.raises(
         ValueError, match="needs at least 1 finite value; got 1 point, 0 finite."
     ):
-        NeedsOne().fit(pd.Series([np.nan]))
+        require_consecutive_finite(Recorder(), pd.Series([np.nan]), 1)
 
 
 # --- detect ----------------------------------------------------------------------
