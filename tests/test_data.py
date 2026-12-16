@@ -81,7 +81,46 @@ def test_any_jitter_in_a_time_index_is_uneven(jitter):
 
 
 def test_calendar_months_are_uneven():
-    index = pd.date_range("2020", periods=4, freq="MS")
+    """Without a frequency on the index; tsod never infers one."""
+    index = pd.DatetimeIndex(pd.date_range("2020", periods=4, freq="MS").tolist())
+    assert type(categorize(frame(index))) is SortedData
+
+
+@pytest.mark.parametrize(
+    "index",
+    [
+        pd.date_range("2020", periods=4, freq="MS"),
+        pd.date_range("2020", periods=4, freq="YE"),
+        pd.date_range("2024-03-29", periods=4, freq="D", tz="Europe/Copenhagen"),
+        pd.date_range(
+            "2024-12-20",
+            periods=6,
+            freq=pd.offsets.CustomBusinessDay(holidays=["2024-12-25", "2024-12-26"]),
+        ),
+    ],
+    ids=["months", "years", "days-across-dst", "business-days-with-holidays"],
+)
+def test_calendar_frequency_set_on_the_index_is_even(index):
+    assert index.freq is not None
+    assert type(categorize(frame(index))) is EvenlySpacedData
+
+
+def test_resample_to_month_ends_is_even():
+    daily = pd.Series(
+        np.arange(90.0), index=pd.date_range("2020-01-01", periods=90, freq="D")
+    )
+    assert type(categorize(daily.resample("ME").mean().to_frame())) is (
+        EvenlySpacedData
+    )
+
+
+def test_naive_local_time_at_a_dst_change_is_uneven():
+    """Spring in Europe/Copenhagen: the logger skips 02:00."""
+    index = pd.DatetimeIndex(
+        ["2024-03-31 00:00", "2024-03-31 01:00", "2024-03-31 03:00", "2024-03-31 04:00"]
+    )
+    with pytest.raises(ValueError):
+        pd.DatetimeIndex(index, freq="h")  # pandas refuses the frequency
     assert type(categorize(frame(index))) is SortedData
 
 

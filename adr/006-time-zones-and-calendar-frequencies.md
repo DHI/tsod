@@ -81,7 +81,7 @@ Relative time (a `TimedeltaIndex` or a numeric index) needs no conversion if it 
 
 ## Implementation
 
-Not done yet:
+Done:
 
 - `SortedData.is_evenly_spaced()` in `data.py`: also return `True` for a `DatetimeIndex` whose `freq` is set. `freq` survives `Detector.validate()`, so `categorize()` sees it.
 - Tests: monthly data with `freq` is evenly spaced, without `freq` it is not (`test_calendar_months_are_uneven`). Add `CustomBusinessDay` with holidays, and naive local time at a DST change, which still raises.

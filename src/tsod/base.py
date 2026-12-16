@@ -87,9 +87,34 @@ def _uneven_steps(data: SortedData) -> str:
     common_at = int(np.argmax(equal))
     return (
         f"{len(differ)} of {len(steps)} index steps {verb} from the most common "
-        f"step ({_format_step(index, common_at)}). The first is between "
-        f"{index[first]} and {index[first + 1]}."
+        f"step ({_format_step(index, common_at)}).\nThe first is between "
+        f"{index[first]} and {index[first + 1]}.{_step_pattern(index, differ)}"
     )
+
+
+_DAY = 86_400 * 10**9
+"""One day in nanoseconds."""
+
+
+def _step_pattern(index: pd.Index, differ: np.ndarray) -> str:
+    """A line naming a known pattern in the uneven steps of `index`, or ""."""
+    if not isinstance(index, pd.DatetimeIndex):
+        return ""
+    no_freq = "\nThe index has no frequency set, so steps are compared in elapsed time."
+    clock = index.tz_localize(None) if index.tz is not None else index
+    steps = np.diff(clock.as_unit("ns").astype("int64").to_numpy())
+    days, rest = np.divmod(steps, _DAY)
+    if np.all(rest == 0) and np.all((days >= 28) & (days <= 31)):
+        return "\nAll steps are 28 to 31 days, as in monthly data." + no_freq
+    if index.tz is not None and np.all(steps == steps[0]):
+        differing = sorted(
+            {_format_step(index, int(i)) for i in differ}, key=pd.Timedelta
+        )
+        return (
+            f"\nThe steps that differ ({', '.join(differing)}) are at DST "
+            f"changes in {index.tz}." + no_freq
+        )
+    return ""
 
 
 class Detector(ABC):
@@ -219,8 +244,7 @@ class Detector(ABC):
         assert isinstance(data, SortedData)
         raise UnevenSpacingError(
             f"{type(self).__name__} counts data points and requires evenly "
-            f"spaced data, but {_uneven_steps(data)} Make the steps equal "
-            "first, e.g. with resample() or reindex()."
+            f"spaced data, but {_uneven_steps(data)}"
         )
 
     def _unsupported_index_error(self, index: pd.Index) -> UnsupportedIndexError:
@@ -248,9 +272,11 @@ class Detector(ABC):
                 "data[data.index.notna()]."
             )
         if index.is_monotonic_increasing:
+            repeated = index[index.duplicated()].unique()
+            values = "value occurs" if len(repeated) == 1 else "values occur"
             return DuplicateIndexError(
-                f"{name} requires unique index values, but some occur more than "
-                "once. Combine them first, e.g. with data.groupby(level=0).mean()."
+                f"{name} requires unique index values, but {len(repeated)} "
+                f"index {values} more than once.\nThe first is {repeated[0]}."
             )
         return UnsortedIndexError(
             f"{name} requires an index sorted in increasing order. Sort the "
