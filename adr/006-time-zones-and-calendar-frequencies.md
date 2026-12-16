@@ -20,11 +20,11 @@ tsod measures time steps as elapsed time, and `RollingStandardDeviationDetector`
 
 The hint in `DuplicateIndexError`, `data.groupby(level=0).mean()`, is unsafe for the autumn case: it averages two different hours into one value.
 
-A window must never span another time than the user thinks, without an error.
+A window must never span other steps than the user thinks, without an error.
 
 ## Decision
 
-1. **tsod never converts time.** It has no time zone argument and does not guess one. Users attach the time zone to naive local data before detection:
+1. **tsod never converts time.** It has no time zone argument and does not guess one. Users attach the time zone to naive local data before detection, resolving ambiguous and nonexistent times according to how the data was recorded:
 
    ```python
    data = data.tz_localize("Europe/Copenhagen", ambiguous="infer")
@@ -34,7 +34,9 @@ A window must never span another time than the user thinks, without an error.
 
 2. **A calendar frequency set on the index counts as evenly spaced.** A time index is considered evenly spaced if consecutive timestamps have equal elapsed durations, or if the index has a valid pandas frequency defining regular calendar spacing (`index.freq` is set).
 
-   tsod does not infer frequencies itself. It accepts a frequency already set on the index, which pandas ensures is consistent with its timestamps. Users must be explicit about the frequency of their data. `resample()` sets it, so `data.resample("ME").mean()` is accepted as it is. Data read from a file has no `freq`; users set it, e.g. with `data.asfreq("MS")`, which keeps the timestamps and fills a missing month with NaN, or convert with `to_period()` and an explicit frequency.
+   tsod does not infer calendar frequencies. It accepts an existing `index.freq`, which pandas validates against the index. For data without frequency metadata, users must explicitly establish the intended frequency. `resample()` sets it, so `data.resample("ME").mean()` is accepted as it is. Users can establish a calendar frequency with `asfreq()`, e.g. `data.asfreq("MS")`, provided the timestamps align with the chosen frequency. This also inserts missing periods with NaN. Otherwise, users must choose an appropriate conversion.
+
+   Window-based detectors count observations, not elapsed time. A window of 12 observations is 12 months for monthly data, 12 hours for hourly data and 12 business days for business-day data. With a calendar frequency, "evenly spaced" means that each step is one period of that frequency, not a fixed duration.
 
    Naive local time still raises at a DST change: pandas does not allow `freq="h"` on a naive index with a missing or repeated hour.
 
@@ -55,7 +57,7 @@ Relative time (a `TimedeltaIndex` or a numeric index) needs no conversion if it 
 
 **Elapsed time only**, with the pattern named in the error, as in the first draft of this ADR. Rejected: data from pandas' own `resample("ME")` would raise, and users would have to convert it again with `to_period()`.
 
-**Accept a frequency found by `pd.infer_freq`.** The most convenient option for complete calendar data. Rejected because users must be explicit about the frequency of their data.
+**Accept a frequency found by `pd.infer_freq`.** The most convenient option for complete calendar data. Rejected: tsod does not infer calendar frequencies. For data without frequency metadata, users must explicitly establish the intended frequency.
 
 **Convert time in tsod**, with a `tz` argument. Rejected: it needs the same `ambiguous` and `nonexistent` choices as pandas, and no default is right for all loggers.
 
@@ -67,7 +69,7 @@ Relative time (a `TimedeltaIndex` or a numeric index) needs no conversion if it 
 
 - "Evenly spaced" gets a second meaning for a `DatetimeIndex`: equal elapsed steps, or a frequency set on the index. A set `freq` is trusted as the user's statement, also an unusual one such as business hours.
 - `freq` is lost when data is read from a file, and `tz_localize` with a DST time zone drops it. Users set it again, e.g. with `asfreq("D")` after localizing daily data.
-- Steps of `EvenlySpacedData` with a calendar frequency are not all equal in elapsed time. Code must not assume a single step for `EvenlySpacedData`.
+- Steps of `EvenlySpacedData` with a calendar frequency are equal periods, not equal durations. A detector that needs a fixed elapsed duration per step must not rely on `EvenlySpacedData` alone, and must use the elapsed time between points, as the Gradient detectors do.
 - Users must know which time zone their data is in, and convert it themselves.
 - tsod cannot detect every DST problem. Gradient detectors accept the 2 h step in spring, and an overwritten hour in autumn leaves no trace. Only the guide can warn about these.
 - `ambiguous="infer"` raises when the repeated hour was overwritten. The user must then choose, e.g. `ambiguous="NaT"`, then drop that row and resample the gap it leaves.
