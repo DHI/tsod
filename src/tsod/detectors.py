@@ -9,7 +9,7 @@ from .data import EvenlySpacedData, SeriesData, SortedData
 
 
 def _gradient(data: SeriesData, backward: bool = False) -> pd.DataFrame:
-    """Rate of change per unit of `SortedData._index_steps`.
+    """Rate of change per unit of `SortedData.index_steps`.
 
     Per second for a DatetimeIndex or TimedeltaIndex, per base unit of the
     frequency for a PeriodIndex (per month for monthly periods, per hour for
@@ -29,18 +29,17 @@ def _gradient(data: SeriesData, backward: bool = False) -> pd.DataFrame:
             "requires = SortedData on the detector."
         )
 
-    steps = data._index_steps
+    steps = data.index_steps
     if steps.dtype.kind == "m":
         steps = steps / np.timedelta64(1, "s")
     df = data.frame
     dt = np.full(len(df), np.nan)  # one entry per row
     if backward:
         dt[:-1] = steps  # row i: step to the next point; last row NaN
+        change = -df.diff(periods=-1)  # earlier minus later: flip to keep the sign
     else:
         dt[1:] = steps  # row i: step from the previous point; first row NaN
-    change = df.diff(periods=-1 if backward else 1)
-    if backward:
-        change = -change  # earlier minus later: flip to keep the sign
+        change = df.diff()
     return change.div(dt, axis=0)
 
 

@@ -12,7 +12,7 @@ wherever a more general one is accepted::
         └── SortedData        index strictly increasing (no duplicates, no NaN)
             └── EvenlySpacedData  steps between index values are equal
 
-`SortedData._index_steps` gives the steps between index values, in one unit
+`SortedData.index_steps` gives the steps between index values, in one unit
 per kind of index (see its docstring); detectors that look at the index use
 it, so every detector reads steps the same way.
 
@@ -94,8 +94,8 @@ class IndexedData(SeriesData):
 class SortedData(IndexedData):
     """Data whose index is strictly increasing: no duplicates, no NaN or NaT."""
 
-    @property
-    def _index_steps(self) -> np.ndarray:
+    @cached_property
+    def index_steps(self) -> np.ndarray:
         """The steps between consecutive index values, one fewer than values.
 
         Detectors read steps from here, never from the index directly, so all
@@ -106,43 +106,46 @@ class SortedData(IndexedData):
 
         - DatetimeIndex, TimedeltaIndex: `timedelta64` in the resolution of
           the index (ns for most indexes), the time that passes, also across a
-          DST change. Divide by `np.timedelta64(1, "s")` for seconds.
+          DST change and when a calendar frequency is set on the index (28 to
+          31 days for monthly timestamps). Divide by `np.timedelta64(1, "s")`
+          for seconds.
         - PeriodIndex: `int64`, the number of base units of the frequency:
           1 per month for monthly periods, 2 for "2h" periods (base unit
           hour). Every month counts as one step, whatever its length.
         - Numeric index: the dtype of the index, in index units.
 
-        Time, period and integer steps are exact. Float steps carry rounding,
-        so two steps that are equal on paper may differ slightly; compare them
-        with `is_evenly_spaced()`.
+        Time, period and integer steps are exact, also above 2**53. Float
+        steps carry rounding, so two steps that are equal on paper may differ
+        slightly; `is_evenly_spaced()` allows for that.
         """
-        steps, _ = self._steps
         index = self.frame.index
+        if isinstance(index, pd.PeriodIndex):
+            return np.diff(index.astype("int64").to_numpy())  # ordinals, exact
         if isinstance(index, (pd.DatetimeIndex, pd.TimedeltaIndex)):
-            return steps.view(f"m8[{index.unit}]")
-        return steps
+            ints = np.diff(index.astype("int64").to_numpy())  # exact
+            return ints.view(f"m8[{index.unit}]")
+        return np.diff(index.to_numpy())
 
     @cached_property
-    def _steps(self) -> tuple[np.ndarray, float]:
-        """The index steps, and how much two equal steps may differ.
+    def _step_tolerance(self):
+        """How much two equal steps may differ, in the unit of `index_steps`.
 
-        Time and integer steps stay integers, exact also above 2**53:
-        tolerance 0. A float value is off by at most 1/2 ULP of the largest
-        value M, and the subtraction adds at most 1 ULP of M, so two steps
-        that are equal on paper (0.1) differ by at most 4 ULP of M: the float
-        format sets the tolerance.
+        Zero for time, period and integer steps, which are exact. A float
+        value is off by at most 1/2 ULP of the largest value M, and the
+        subtraction adds at most 1 ULP of M, so two steps that are equal on
+        paper (0.1) differ by at most 4 ULP of M: the float format sets the
+        tolerance.
         """
+        steps = self.index_steps
+        if steps.dtype.kind != "f" or len(steps) == 0:
+            return np.zeros((), steps.dtype)[()]  # 0, or timedelta64(0)
         index = self.frame.index
-        values = index.astype("int64") if _is_time_index(index) else index
-        steps = np.diff(values.to_numpy())
-        if steps.dtype.kind != "f" or len(index) == 0:
-            return steps, 0.0
-        largest = max(abs(values[0]), abs(values[-1]))  # sorted, so at an end
-        return steps, 4 * float(np.spacing(largest))
+        largest = max(abs(index[0]), abs(index[-1]))  # sorted, so at an end
+        return 4 * float(np.spacing(largest))
 
     def is_evenly_spaced(self) -> bool:
         """Whether every index step is equal, up to float rounding."""
-        steps, tolerance = self._steps
+        steps, tolerance = self.index_steps, self._step_tolerance
         return bool(np.all(np.abs(steps - steps[:1]) <= tolerance))
 
 
