@@ -8,6 +8,7 @@ on the indexes its `requires` accepts, and once for each kind of index it
 refuses; the details of each error are tested in test_data_requirements.py.
 """
 
+import datetime
 from pathlib import Path
 
 import numpy as np
@@ -20,6 +21,7 @@ from tsod import (
     ConstantGradientDetector,
     ConstantValueDetector,
     DiffDetector,
+    GapDetector,
     GradientDetector,
     RangeDetector,
     RollingStandardDeviationDetector,
@@ -667,3 +669,133 @@ class TestGradientDetector:
     def test_invalid_direction(self):
         with pytest.raises(ValueError):
             GradientDetector(direction="up")
+
+
+class TestGapDetector:
+    # datetime_index_one_missing is hourly without 20:00, so the step to the
+    # point at 21:00 (position 20) is 2 h and every other step is 1 h.
+
+    def test_flags_first_point_after_gap(self, smooth, datetime_index_one_missing):
+        data = smooth.set_axis(datetime_index_one_missing)
+        result = GapDetector(max_gap="90min").detect(data)
+        assert result.index[result].tolist() == [pd.Timestamp("2020-01-01 21:00")]
+
+    @pytest.mark.parametrize(
+        "max_gap",
+        [
+            "90min",
+            pd.Timedelta("90min"),
+            datetime.timedelta(minutes=90),
+            np.timedelta64(90, "m"),
+        ],
+    )
+    def test_max_gap_as_time_span(self, max_gap, smooth, datetime_index_one_missing):
+        data = smooth.set_axis(datetime_index_one_missing)
+        assert GapDetector(max_gap=max_gap).detect(data).sum() == 1
+
+    def test_step_equal_to_max_gap_is_not_flagged(
+        self, smooth, datetime_index_one_missing
+    ):
+        data = smooth.set_axis(datetime_index_one_missing)
+        assert not GapDetector(max_gap="2h").detect(data).any()
+
+    def test_default_flags_nothing(self, smooth, datetime_index_one_missing):
+        data = smooth.set_axis(datetime_index_one_missing)
+        assert not GapDetector().detect(data).any()
+
+    def test_fit_learns_largest_step(self, smooth, datetime_index_one_missing):
+        gap_data = smooth.set_axis(datetime_index_one_missing)
+
+        detector = GapDetector().fit(smooth)  # hourly, no gap
+        assert detector.detect(gap_data).tolist() == [i == 20 for i in range(48)]
+
+        detector = GapDetector().fit(gap_data)  # the 2 h step is now normal
+        assert not detector.detect(gap_data).any()
+
+    def test_fit_needs_two_points(self, smooth):
+        with pytest.raises(ValueError, match="at least two data points"):
+            GapDetector().fit(smooth.iloc[:1])
+
+    def test_values_are_ignored(self, smooth, datetime_index_one_missing):
+        all_nan = pd.Series(np.nan, index=datetime_index_one_missing)
+        result = GapDetector(max_gap="90min").fit(all_nan).detect(all_nan)
+        assert result.sum() == 0  # fit learned the 2 h step from the index
+
+        result = GapDetector(max_gap="90min").detect(all_nan)
+        assert result.tolist() == [i == 20 for i in range(48)]
+
+    def test_frame_gets_same_flags_in_every_column(
+        self, smooth, datetime_index_one_missing
+    ):
+        series = smooth.set_axis(datetime_index_one_missing)
+        frame = pd.DataFrame({"a": series, "b": np.nan})
+        result = GapDetector(max_gap="90min").detect(frame)
+        expected = GapDetector(max_gap="90min").detect(series)
+        assert result["a"].tolist() == expected.tolist()
+        assert result["b"].tolist() == expected.tolist()
+
+    # --- Index: sorted; steps may vary, the detector compares them -------------
+
+    @pytest.mark.parametrize(
+        "index_name",
+        [
+            "range_index",
+            "float_index",
+            "datetime_index_across_dst",
+            "timedelta_index",
+            "period_index",
+            "period_index_2h",
+        ],
+    )
+    def test_accepts_sorted_index(self, index_name, request, smooth):
+        index = request.getfixturevalue(index_name)
+        data = smooth.set_axis(index)
+        result = GapDetector().fit(data).detect(data.drop(index[20]))
+        assert result.index[result].tolist() == [index[21]]
+
+    @pytest.mark.parametrize(
+        ("index_name", "max_gap"),
+        [
+            ("range_index", 1.5),
+            ("float_index", 0.15),
+            ("timedelta_index", "15s"),  # steps of 10 s
+            ("period_index", "90min"),  # hourly periods
+            ("period_index_2h", "3h"),
+        ],
+    )
+    def test_max_gap_per_index(self, index_name, max_gap, request, smooth):
+        index = request.getfixturevalue(index_name)
+        data = smooth.set_axis(index).drop(index[20])
+        result = GapDetector(max_gap=max_gap).detect(data)
+        assert result.index[result].tolist() == [index[21]]
+
+    def test_number_on_time_index_raises(self, smooth, datetime_index_one_missing):
+        # A number would otherwise be read as nanoseconds.
+        data = smooth.set_axis(datetime_index_one_missing)
+        with pytest.raises(TypeError, match="give a time span"):
+            GapDetector(max_gap=15).detect(data)
+
+    def test_time_span_on_numeric_index_raises(self, smooth):
+        with pytest.raises(TypeError, match="give a number"):
+            GapDetector(max_gap="15min").detect(smooth.reset_index(drop=True))
+
+    def test_refuses_unsorted_index(self, smooth, unsorted_index):
+        with pytest.raises(UnsortedIndexError):
+            GapDetector(max_gap="90min").detect(smooth.set_axis(unsorted_index))
+
+    def test_refuses_date_strings(self, smooth, date_string_index):
+        with pytest.raises(UnsupportedIndexError):
+            GapDetector(max_gap="90min").detect(smooth.set_axis(date_string_index))
+
+    # --- Invalid arguments ----------------------------------------------------
+
+    @pytest.mark.parametrize(
+        "max_gap", [0, -1, np.nan, "0min", "-15min", pd.NaT, "fifteen minutes"]
+    )
+    def test_max_gap_not_larger_than_zero(self, max_gap):
+        with pytest.raises(ValueError):
+            GapDetector(max_gap=max_gap)
+
+    def test_max_gap_bool(self):
+        with pytest.raises(TypeError):
+            GapDetector(max_gap=True)
