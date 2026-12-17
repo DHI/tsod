@@ -222,6 +222,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <ul class="collapse">
   <li><a href="#what-_fit-and-_detect-receive" id="toc-what-_fit-and-_detect-receive" class="nav-link" data-scroll-target="#what-_fit-and-_detect-receive">What <code>_fit()</code> and <code>_detect()</code> receive</a></li>
   <li><a href="#choosing-a-category" id="toc-choosing-a-category" class="nav-link" data-scroll-target="#choosing-a-category">Choosing a category</a></li>
+  <li><a href="#too-little-data-to-fit" id="toc-too-little-data-to-fit" class="nav-link" data-scroll-target="#too-little-data-to-fit">Too little data to fit</a></li>
   <li><a href="#calling-super" id="toc-calling-super" class="nav-link" data-scroll-target="#calling-super">Calling <code>super()</code></a></li>
   </ul></li>
   <li><a href="#migrating-from-tsod-0.3" id="toc-migrating-from-tsod-0.3" class="nav-link" data-scroll-target="#migrating-from-tsod-0.3">Migrating from tsod 0.3</a>
@@ -263,28 +264,33 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <p>If you wrote a detector for tsod 0.3 or earlier, it has to be updated: see <a href="#migrating-from-tsod-0.3">Migrating from tsod 0.3</a>.</p>
 <section id="writing-a-detector" class="level2">
 <h2 class="anchored" data-anchor-id="writing-a-detector">Writing a detector</h2>
-<p>Implement <code>_detect()</code>, and optionally <code>_fit()</code>, and set <code>requires</code> to the data category the detector needs. Do not override <code>fit()</code> or <code>detect()</code>: they check the input and convert between Series and DataFrame for you.</p>
+<p>Implement <code>_detect()</code>, and optionally <code>_fit()</code> and <code>fit_requirement</code>, and set <code>requires</code> to the data category the detector needs. Do not override <code>fit()</code> or <code>detect()</code>: they check the input and convert between Series and DataFrame for you.</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> pandas <span class="im">as</span> pd</span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> tsod.base <span class="im">import</span> Detector</span>
 <span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> tsod.data <span class="im">import</span> EvenlySpacedData, SeriesData</span>
-<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> tsod.fit_requirements <span class="im">import</span> ConsecutiveFinite</span>
 <span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> JumpDetector(Detector):</span>
-<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""Flag points that differ from the previous point by more than `max_jump`."""</span></span>
-<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>    requires <span class="op">=</span> EvenlySpacedData</span>
-<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> <span class="fu">__init__</span>(<span class="va">self</span>, max_jump: <span class="bu">float</span> <span class="op">=</span> <span class="fl">1.0</span>):</span>
-<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>        <span class="bu">super</span>().<span class="fu">__init__</span>()</span>
-<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>._max_jump <span class="op">=</span> max_jump</span>
-<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> _fit(<span class="va">self</span>, data: SeriesData):</span>
-<span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>._max_jump <span class="op">=</span> data.series.diff().<span class="bu">abs</span>().<span class="bu">max</span>()</span>
-<span id="cb1-18"><a href="#cb1-18" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="va">self</span></span>
-<span id="cb1-19"><a href="#cb1-19" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-20"><a href="#cb1-20" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> _detect(<span class="va">self</span>, data: SeriesData) <span class="op">-&gt;</span> pd.DataFrame:</span>
-<span id="cb1-21"><a href="#cb1-21" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> data.frame.diff().<span class="bu">abs</span>() <span class="op">&gt;</span> <span class="va">self</span>._max_jump</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> JumpDetector(Detector):</span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""Flag points that differ from the previous point by more than `max_jump`."""</span></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>    requires <span class="op">=</span> EvenlySpacedData</span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> <span class="fu">__init__</span>(<span class="va">self</span>, max_jump: <span class="bu">float</span> <span class="op">=</span> <span class="fl">1.0</span>):</span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>        <span class="bu">super</span>().<span class="fu">__init__</span>()</span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>._max_jump <span class="op">=</span> max_jump</span>
+<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a>    <span class="at">@property</span></span>
+<span id="cb1-18"><a href="#cb1-18" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> fit_requirement(<span class="va">self</span>) <span class="op">-&gt;</span> ConsecutiveFinite:</span>
+<span id="cb1-19"><a href="#cb1-19" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> ConsecutiveFinite(<span class="dv">2</span>)  <span class="co"># one jump needs two neighbours</span></span>
+<span id="cb1-20"><a href="#cb1-20" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-21"><a href="#cb1-21" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> _fit(<span class="va">self</span>, data: SeriesData):</span>
+<span id="cb1-22"><a href="#cb1-22" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>._max_jump <span class="op">=</span> data.series.diff().<span class="bu">abs</span>().<span class="bu">max</span>()</span>
+<span id="cb1-23"><a href="#cb1-23" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="va">self</span></span>
+<span id="cb1-24"><a href="#cb1-24" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-25"><a href="#cb1-25" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> _detect(<span class="va">self</span>, data: SeriesData) <span class="op">-&gt;</span> pd.DataFrame:</span>
+<span id="cb1-26"><a href="#cb1-26" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> data.frame.diff().<span class="bu">abs</span>() <span class="op">&gt;</span> <span class="va">self</span>._max_jump</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>detector <span class="op">=</span> JumpDetector().fit(normal_data)</span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>anomalies <span class="op">=</span> detector.detect(new_data)  <span class="co"># Series in, Series out</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <section id="what-_fit-and-_detect-receive" class="level3">
@@ -367,17 +373,36 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <p>Without <code>requires</code>, a detector accepts <code>IndexedData</code>. Set <code>requires = SeriesData</code> only if the detector never reads the index. A subclass inherits its parent’s <code>requires</code> and can set its own, e.g.&nbsp;<code>ConstantGradientDetector</code> inherits <code>SortedData</code> from its parent <code>ConstantValueDetector</code>.</p>
 <p>Keep the hint <code>data: SeriesData</code> in <code>_fit()</code> and <code>_detect()</code> even when <code>requires</code> is narrower. A narrower hint such as <code>data: EvenlySpacedData</code> makes type checkers report an incompatible override, and it adds nothing: all categories have the same attributes.</p>
 </section>
+<section id="too-little-data-to-fit" class="level3">
+<h3 class="anchored" data-anchor-id="too-little-data-to-fit">Too little data to fit</h3>
+<p>A detector that learns a threshold in <code>_fit()</code> learns <code>NaN</code> from data that is too short or has too many missing values, and then flags nothing. To refuse such data, return a <em>fit requirement</em> from the property <code>fit_requirement</code>. <code>fit()</code> checks the data against it after the <code>requires</code> check and before <code>_fit()</code>, and raises <code>ValueError</code> when it is not met, so <code>_fit()</code> only learns. The default, <code>None</code>, checks nothing, which suits a detector whose <code>_fit()</code> learns nothing.</p>
+<p>Most detectors learn from runs of neighbouring values. For them, return <code>ConsecutiveFinite(n)</code> from <code>tsod.fit_requirements</code>, with <code>n</code> the number of consecutive finite values (not NaN, not infinite) one learned value needs: 1 for a threshold on the values themselves (like <code>RangeDetector</code>), 2 for differences between neighbours (like <code>DiffDetector</code>), the window size for a rolling window (like <code>RollingStandardDeviationDetector</code>, which returns <code>ConsecutiveFinite(self._window_size)</code>). The error reads like the built-in detectors’:</p>
+<pre class="text"><code>JumpDetector.fit() needs at least 2 consecutive finite values; got 3 points, 2 finite.</code></pre>
+<p>A detector that needs its data spread out differently, such as enough values in every slot of a cycle, defines its own requirement: subclass <code>FitRequirement</code> and implement <code>unmet(data)</code>, returning what is missing (the end of the sentence “<code>&lt;Detector&gt;.fit() needs ...</code>”) or <code>None</code> when the data is enough. <code>fit()</code> adds the detector’s name.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> tsod.fit_requirements <span class="im">import</span> FitRequirement</span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> NonMissingValues(FitRequirement):</span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""At least `n` non-NaN values anywhere in the data."""</span></span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> <span class="fu">__init__</span>(<span class="va">self</span>, n: <span class="bu">int</span>):</span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>.n <span class="op">=</span> n</span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> unmet(<span class="va">self</span>, data: SeriesData) <span class="op">-&gt;</span> <span class="bu">str</span> <span class="op">|</span> <span class="va">None</span>:</span>
+<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>        count <span class="op">=</span> data.series.count()</span>
+<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="va">None</span> <span class="cf">if</span> count <span class="op">&gt;=</span> <span class="va">self</span>.n <span class="cf">else</span> <span class="ss">f"at least </span><span class="sc">{</span><span class="va">self</span><span class="sc">.</span>n<span class="sc">}</span><span class="ss"> non-NaN values; got </span><span class="sc">{</span>count<span class="sc">}</span><span class="ss">."</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
 <section id="calling-super" class="level3">
 <h3 class="anchored" data-anchor-id="calling-super">Calling <code>super()</code></h3>
 <p>Since every <code>_detect()</code> receives a category, a subclass can pass <code>data</code> on unchanged:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> tsod <span class="im">import</span> DiffDetector</span>
-<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> PositiveJumpDetector(DiffDetector):</span>
-<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""Flag jumps, but only where the value is positive."""</span></span>
-<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> _detect(<span class="va">self</span>, data: SeriesData) <span class="op">-&gt;</span> pd.DataFrame:</span>
-<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="bu">super</span>()._detect(data) <span class="op">&amp;</span> (data.frame <span class="op">&gt;</span> <span class="dv">0</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> tsod <span class="im">import</span> DiffDetector</span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> PositiveJumpDetector(DiffDetector):</span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""Flag jumps, but only where the value is positive."""</span></span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> _detect(<span class="va">self</span>, data: SeriesData) <span class="op">-&gt;</span> pd.DataFrame:</span>
+<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="bu">super</span>()._detect(data) <span class="op">&amp;</span> (data.frame <span class="op">&gt;</span> <span class="dv">0</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </section>
 </section>
 <section id="migrating-from-tsod-0.3" class="level2">
@@ -430,39 +455,39 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="example" class="level3">
 <h3 class="anchored" data-anchor-id="example">Example</h3>
 <p>Before:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> SpikeDetector(Detector):</span>
-<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> <span class="fu">__init__</span>(<span class="va">self</span>, window_size<span class="op">=</span><span class="dv">5</span>, threshold<span class="op">=</span><span class="fl">3.0</span>):</span>
-<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>        <span class="bu">super</span>().<span class="fu">__init__</span>()</span>
-<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>._window_size <span class="op">=</span> window_size</span>
-<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>._threshold <span class="op">=</span> threshold</span>
-<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> _fit(<span class="va">self</span>, data):</span>
-<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>._threshold <span class="op">=</span> <span class="dv">3</span> <span class="op">*</span> data.std()</span>
-<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="va">self</span></span>
-<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> _detect(<span class="va">self</span>, data):</span>
-<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a>        median <span class="op">=</span> data.rolling(<span class="va">self</span>._window_size, center<span class="op">=</span><span class="va">True</span>).median()</span>
-<span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> (data <span class="op">-</span> median).<span class="bu">abs</span>() <span class="op">&gt;</span> <span class="va">self</span>._threshold</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> SpikeDetector(Detector):</span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> <span class="fu">__init__</span>(<span class="va">self</span>, window_size<span class="op">=</span><span class="dv">5</span>, threshold<span class="op">=</span><span class="fl">3.0</span>):</span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>        <span class="bu">super</span>().<span class="fu">__init__</span>()</span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>._window_size <span class="op">=</span> window_size</span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>._threshold <span class="op">=</span> threshold</span>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> _fit(<span class="va">self</span>, data):</span>
+<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>._threshold <span class="op">=</span> <span class="dv">3</span> <span class="op">*</span> data.std()</span>
+<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="va">self</span></span>
+<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> _detect(<span class="va">self</span>, data):</span>
+<span id="cb6-12"><a href="#cb6-12" aria-hidden="true" tabindex="-1"></a>        median <span class="op">=</span> data.rolling(<span class="va">self</span>._window_size, center<span class="op">=</span><span class="va">True</span>).median()</span>
+<span id="cb6-13"><a href="#cb6-13" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> (data <span class="op">-</span> median).<span class="bu">abs</span>() <span class="op">&gt;</span> <span class="va">self</span>._threshold</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>After:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> tsod.data <span class="im">import</span> EvenlySpacedData, SeriesData</span>
-<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> SpikeDetector(Detector):</span>
-<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a>    requires <span class="op">=</span> EvenlySpacedData</span>
-<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> <span class="fu">__init__</span>(<span class="va">self</span>, window_size<span class="op">=</span><span class="dv">5</span>, threshold<span class="op">=</span><span class="fl">3.0</span>):</span>
-<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a>        <span class="bu">super</span>().<span class="fu">__init__</span>()</span>
-<span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>._window_size <span class="op">=</span> window_size</span>
-<span id="cb5-10"><a href="#cb5-10" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>._threshold <span class="op">=</span> threshold</span>
-<span id="cb5-11"><a href="#cb5-11" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-12"><a href="#cb5-12" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> _fit(<span class="va">self</span>, data: SeriesData):</span>
-<span id="cb5-13"><a href="#cb5-13" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>._threshold <span class="op">=</span> <span class="dv">3</span> <span class="op">*</span> data.series.std()</span>
-<span id="cb5-14"><a href="#cb5-14" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="va">self</span></span>
-<span id="cb5-15"><a href="#cb5-15" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-16"><a href="#cb5-16" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> _detect(<span class="va">self</span>, data: SeriesData) <span class="op">-&gt;</span> pd.DataFrame:</span>
-<span id="cb5-17"><a href="#cb5-17" aria-hidden="true" tabindex="-1"></a>        df <span class="op">=</span> data.frame</span>
-<span id="cb5-18"><a href="#cb5-18" aria-hidden="true" tabindex="-1"></a>        median <span class="op">=</span> df.rolling(<span class="va">self</span>._window_size, center<span class="op">=</span><span class="va">True</span>).median()</span>
-<span id="cb5-19"><a href="#cb5-19" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> (df <span class="op">-</span> median).<span class="bu">abs</span>() <span class="op">&gt;</span> <span class="va">self</span>._threshold</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> tsod.data <span class="im">import</span> EvenlySpacedData, SeriesData</span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> SpikeDetector(Detector):</span>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a>    requires <span class="op">=</span> EvenlySpacedData</span>
+<span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-7"><a href="#cb7-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> <span class="fu">__init__</span>(<span class="va">self</span>, window_size<span class="op">=</span><span class="dv">5</span>, threshold<span class="op">=</span><span class="fl">3.0</span>):</span>
+<span id="cb7-8"><a href="#cb7-8" aria-hidden="true" tabindex="-1"></a>        <span class="bu">super</span>().<span class="fu">__init__</span>()</span>
+<span id="cb7-9"><a href="#cb7-9" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>._window_size <span class="op">=</span> window_size</span>
+<span id="cb7-10"><a href="#cb7-10" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>._threshold <span class="op">=</span> threshold</span>
+<span id="cb7-11"><a href="#cb7-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-12"><a href="#cb7-12" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> _fit(<span class="va">self</span>, data: SeriesData):</span>
+<span id="cb7-13"><a href="#cb7-13" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>._threshold <span class="op">=</span> <span class="dv">3</span> <span class="op">*</span> data.series.std()</span>
+<span id="cb7-14"><a href="#cb7-14" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="va">self</span></span>
+<span id="cb7-15"><a href="#cb7-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-16"><a href="#cb7-16" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> _detect(<span class="va">self</span>, data: SeriesData) <span class="op">-&gt;</span> pd.DataFrame:</span>
+<span id="cb7-17"><a href="#cb7-17" aria-hidden="true" tabindex="-1"></a>        df <span class="op">=</span> data.frame</span>
+<span id="cb7-18"><a href="#cb7-18" aria-hidden="true" tabindex="-1"></a>        median <span class="op">=</span> df.rolling(<span class="va">self</span>._window_size, center<span class="op">=</span><span class="va">True</span>).median()</span>
+<span id="cb7-19"><a href="#cb7-19" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> (df <span class="op">-</span> median).<span class="bu">abs</span>() <span class="op">&gt;</span> <span class="va">self</span>._threshold</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>The window counts points, so <code>requires</code> is <code>EvenlySpacedData</code>: on gappy data the window would no longer span a fixed time.</p>
 <p>Assign <code>data.frame</code> to a new name such as <code>df</code>, rather than writing <code>data = data.frame</code>: rebinding <code>data</code> to another type makes type checkers complain.</p>
 </section>
