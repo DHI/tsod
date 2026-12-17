@@ -15,6 +15,7 @@ import tsod
 from tsod.base import Detector
 from tsod.custom_exceptions import WrongInputDataTypeError
 from tsod.data import EvenlySpacedData
+from tsod.fit_requirements import FitRequirement
 
 
 class Recorder(Detector):
@@ -33,6 +34,26 @@ class NoFit(Detector):
 
     def _detect(self, data):
         return data.frame > 0
+
+
+class NeverMet(FitRequirement):
+    """Records the data it checks, and is never met."""
+
+    def unmet(self, data):
+        self.checked = data
+        return "something else"
+
+
+class Demanding(Recorder):
+    """Has a fit requirement that is never met."""
+
+    def __init__(self):
+        super().__init__()
+        self.requirement = NeverMet()
+
+    @property
+    def fit_requirement(self):
+        return self.requirement
 
 
 # --- Abstract class ------------------------------------------------------------
@@ -84,6 +105,22 @@ def test_fit_on_several_columns(alternating_sign):
     frame = pd.DataFrame({"a": alternating_sign, "b": alternating_sign})
     with pytest.raises(ValueError, match="exactly one column"):
         Recorder().fit(frame)
+
+
+# --- fit_requirement -------------------------------------------------------------
+
+
+def test_default_fit_requirement_checks_nothing():
+    detector = Recorder().fit(pd.Series([np.nan, np.nan]))
+    assert detector.fitted_on.series.isna().all()
+
+
+def test_unmet_fit_requirement_raises_before_fit(alternating_sign):
+    detector = Demanding()
+    with pytest.raises(ValueError, match=r"^Demanding.fit\(\) needs something else$"):
+        detector.fit(alternating_sign)
+    assert isinstance(detector.requirement.checked, EvenlySpacedData)
+    assert not hasattr(detector, "fitted_on")
 
 
 # --- detect ----------------------------------------------------------------------

@@ -10,6 +10,7 @@
 - `ConstantValueDetector`, `RollingStandardDeviationDetector` and `HampelDetector` return an empty boolean result for empty input. Before, they returned float64 or raised `IndexError` / `ValueError`.
 - `RangeDetector` raises `ValueError` for quantiles outside [0, 1] (was `AssertionError`) and for `min_value` above `max_value` (was accepted).
 - `RollingStandardDeviationDetector` raises `ValueError` for `window_size` below 2 (was accepted).
+- `fit()` raises `ValueError` when the data is too short or has too many missing values to learn a threshold (#104). Before, `DiffDetector`, `GradientDetector` and `RollingStandardDeviationDetector` learned `NaN` and never flagged anything, and `RangeDetector` raised `AssertionError` on all-NaN data. Infinite values count as missing. Detectors declare what `fit()` needs in the new property `fit_requirement`, using the new module `tsod.fit_requirements` (`ConsecutiveFinite`, or a custom `FitRequirement`).
 
 ### Changed
 - **Breaking:** `_fit()` and `_detect()` receive a data category instead of a `pd.Series`/`pd.DataFrame`; read the pandas data from `data.series` or `data.frame`. Custom detectors written for tsod 0.3 must be updated: see the new "Custom detectors" page in the user guide.

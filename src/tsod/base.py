@@ -22,6 +22,7 @@ from .data import (
     SortedData,
     categorize,
 )
+from .fit_requirements import FitRequirement
 
 
 def load(path: Union[str, Path]):
@@ -112,6 +113,20 @@ class Detector(ABC):
     requires: ClassVar[type[SeriesData]] = IndexedData
     """The data category `_fit()` and `_detect()` need."""
 
+    @property
+    def fit_requirement(self) -> FitRequirement | None:
+        """What `fit()` needs from the data, checked before `_fit()`.
+
+        `fit()` raises `ValueError` when the data does not meet it. None, the
+        default, checks nothing: `_fit()` learns nothing. See
+        `tsod.fit_requirements`.
+
+        Returns
+        -------
+        FitRequirement or None
+        """
+        return None
+
     def fit(self, data: Union[pd.Series, pd.DataFrame]) -> Self:
         """Set detector parameters based on data.
 
@@ -131,7 +146,13 @@ class Detector(ABC):
         if df.shape[1] != 1:
             raise ValueError("Input DataFrame must contain exactly one column.")
 
-        self._fit(self._prepare(df))
+        prepared = self._prepare(df)
+        requirement = self.fit_requirement
+        if requirement is not None:
+            unmet = requirement.unmet(prepared)
+            if unmet is not None:
+                raise ValueError(f"{type(self).__name__}.fit() needs {unmet}")
+        self._fit(prepared)
         return self
 
     def _fit(self, data: SeriesData):
