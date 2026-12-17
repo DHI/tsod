@@ -9,13 +9,17 @@ from .data import EvenlySpacedData, SeriesData, SortedData
 from .fit_requirements import ConsecutiveFinite
 
 
-def _gradient(data: SeriesData, periods: int = 1) -> pd.DataFrame:
-    """Rate of change per unit of the index.
+def _gradient(data: SeriesData, backward: bool = False) -> pd.DataFrame:
+    """Rate of change per unit of `SortedData.index_steps`.
 
     Per second for a DatetimeIndex or TimedeltaIndex, per base unit of the
     frequency for a PeriodIndex (per month for monthly periods, per hour for
     "2h"), per index unit for a numeric index (per step for the default
     RangeIndex).
+
+    The forward gradient (default) belongs to the later point of each step,
+    the backward gradient to the earlier one; the first, or last, row is NaN.
+    Both have the same sign for the same change.
 
     `data` must be `SortedData`, so every step between index values is
     positive. Detectors that call this set `requires = SortedData`.
@@ -26,26 +30,18 @@ def _gradient(data: SeriesData, periods: int = 1) -> pd.DataFrame:
             "requires = SortedData on the detector."
         )
 
+    steps = data.index_steps
+    if steps.dtype.kind == "m":
+        steps = steps / np.timedelta64(1, "s")
     df = data.frame
-    index = df.index
-    if isinstance(index, (pd.DatetimeIndex, pd.TimedeltaIndex)):
-        dt = index.to_series().diff(periods).dt.total_seconds()
-    elif isinstance(index, pd.PeriodIndex):
-        # Ordinals count the frequency's base unit: hours for "2h" periods.
-        dt = (
-            pd.Series(index.astype("int64").to_numpy(), index=index)
-            .diff(periods)
-            .astype(float)
-        )
-    else:  # numeric, guaranteed by SortedData
-        dt = index.to_series().diff(periods).astype(float)
-
-    # Backward differences (periods < 0) have negative steps; flip them so
-    # the gradient keeps its sign.
-    dt = dt * np.sign(periods)
-
-    # Broadcast division with dataframe correctly
-    return df.diff(periods=periods).div(dt.to_numpy(), axis=0)
+    dt = np.full(len(df), np.nan)  # one entry per row
+    if backward:
+        dt[:-1] = steps  # row i: step to the next point; last row NaN
+        change = -df.diff(periods=-1)  # earlier minus later: flip to keep the sign
+    else:
+        dt[1:] = steps  # row i: step from the previous point; first row NaN
+        change = df.diff()
+    return change.div(dt, axis=0)
 
 
 class CombinedDetector(Detector, Sequence):
@@ -411,9 +407,9 @@ class ConstantGradientDetector(ConstantValueDetector):
 
     def _detect(self, data: SeriesData) -> pd.DataFrame:
         # Gradients account for the time between points, so spacing may vary
-        gradient = _gradient(data, periods=1)
+        gradient = _gradient(data)
         s1 = gradient.apply(self._detect_single_column, axis=0)
-        gradient = _gradient(data, periods=-1)
+        gradient = _gradient(data, backward=True)
         s2 = gradient.apply(self._detect_single_column, axis=0)
         return s1 | s2
 

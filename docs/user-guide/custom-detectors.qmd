@@ -77,7 +77,7 @@ The categories are nested, so evenly spaced data is also sorted data, sorted dat
 
 Without `requires`, a detector accepts `IndexedData`. Set `requires = SeriesData` only if the detector never reads the index. A subclass inherits its parent's `requires` and can set its own, e.g. `ConstantGradientDetector` inherits `SortedData` from its parent `ConstantValueDetector`.
 
-Keep the hint `data: SeriesData` in `_fit()` and `_detect()` even when `requires` is narrower. A narrower hint such as `data: EvenlySpacedData` makes type checkers report an incompatible override, and it adds nothing: all categories have the same attributes.
+Keep the hint `data: SeriesData` in `_fit()` and `_detect()` even when `requires` is narrower. A narrower hint such as `data: EvenlySpacedData` makes type checkers report an incompatible override. Narrower categories add only three attributes: `is_time_index` (`IndexedData` and narrower) tells a time index (datetime, timedelta, period) from a numeric one, e.g. to check that a threshold is a time span or a number; `index_steps` (`SortedData` and narrower) gives the steps between neighbouring index values, as `timedelta64` for a datetime or timedelta index, base units of the frequency for a period index (1 per month for monthly periods) and index units for a numeric index; and `is_evenly_spaced()` (`SortedData` and narrower). To use one, narrow inside the method with `assert isinstance(data, IndexedData)` or `assert isinstance(data, SortedData)`.
 
 ### Too little data to fit
 
