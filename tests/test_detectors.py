@@ -277,6 +277,18 @@ class TestDiffDetector:
         with pytest.raises(UnsupportedIndexError):
             DiffDetector().detect(smooth.set_axis(date_string_index))
 
+    # --- Fit on too little data -----------------------------------------------
+
+    def test_fit_on_one_point_raises(self):
+        with pytest.raises(ValueError, match="got 1 point, 1 finite"):
+            DiffDetector().fit(pd.Series([1.0]))
+
+    @pytest.mark.parametrize("direction", ["both", "positive", "negative"])
+    def test_fit_without_consecutive_values_raises(self, direction):
+        data = pd.Series([1.0, np.nan, 2.0, np.nan, 3.0])
+        with pytest.raises(ValueError, match="at least 2 consecutive finite"):
+            DiffDetector(direction=direction).fit(data)
+
     # --- Invalid arguments ----------------------------------------------------
 
     def test_invalid_direction(self):
@@ -359,6 +371,18 @@ class TestRollingStandardDeviationDetector:
             RollingStandardDeviationDetector().detect(
                 smooth.set_axis(date_string_index)
             )
+
+    # --- Fit on too little data -----------------------------------------------
+
+    def test_fit_on_fewer_points_than_window_raises(self, smooth):
+        with pytest.raises(ValueError, match="at least 10 consecutive finite"):
+            RollingStandardDeviationDetector(window_size=10).fit(smooth.iloc[:9])
+
+    def test_fit_without_a_full_window_raises(self, smooth):
+        data = smooth.copy()
+        data.iloc[4::5] = np.nan  # a NaN in every window of 10
+        with pytest.raises(ValueError, match="got 48 points, 39 finite"):
+            RollingStandardDeviationDetector(window_size=10).fit(data)
 
     # --- Invalid arguments ----------------------------------------------------
 
@@ -636,6 +660,12 @@ class TestGradientDetector:
     def test_refuses_date_strings(self, smooth, date_string_index):
         with pytest.raises(UnsupportedIndexError):
             GradientDetector().detect(smooth.set_axis(date_string_index))
+
+    # --- Fit on too little data -----------------------------------------------
+
+    def test_fit_on_one_point_raises(self, smooth):
+        with pytest.raises(ValueError, match="at least 2 consecutive finite"):
+            GradientDetector().fit(smooth.iloc[:1])
 
     # --- Invalid arguments ----------------------------------------------------
 

@@ -121,6 +121,18 @@ def test_all_nan_flags_nothing(name, normal_with_nans_and_spike):
 
 
 @pytest.mark.parametrize("name", DETECTORS)
+def test_fit_all_nan(name, normal_with_nans_and_spike):
+    all_nan = pd.Series(np.nan, index=normal_with_nans_and_spike.index, name="value")
+    detector = DETECTORS[name]()
+    if name in {"ConstantGradient", "ConstantValue", "Hampel"}:
+        # fit() learns nothing, so there is nothing to refuse
+        assert detector.fit(all_nan) is detector
+    else:
+        with pytest.raises(ValueError):
+            detector.fit(all_nan)
+
+
+@pytest.mark.parametrize("name", DETECTORS)
 @pytest.mark.parametrize("path_type", [Path, str])
 def test_save_and_load(name, path_type, normal_with_nans_and_spike, tmp_path):
     detector = DETECTORS[name]().fit(normal_with_nans_and_spike)
@@ -147,28 +159,6 @@ def test_detect_empty_returns_empty_bool(name, normal_with_nans_and_spike):
     result = DETECTORS[name]().fit(normal_with_nans_and_spike).detect(empty)
     assert len(result) == 0
     assert result.dtype == bool
-
-
-# SeasonalProfile raises: fit() needs 4 values in every slot
-FIT_ALL_NAN_ACCEPTED = [
-    pytest.param(
-        name,
-        marks=pytest.mark.xfail(
-            reason="not checked: Range raises AssertionError, the others accept it",
-            strict=True,
-        ),
-    )
-    for name in DETECTORS
-    if name != "SeasonalProfile"
-]
-
-
-@pytest.mark.filterwarnings("ignore:All-NaN slice encountered")
-@pytest.mark.parametrize("name", [*FIT_ALL_NAN_ACCEPTED, "SeasonalProfile"])
-def test_fit_all_nan_raises(name, normal_with_nans_and_spike):
-    all_nan = pd.Series(np.nan, index=normal_with_nans_and_spike.index, name="value")
-    with pytest.raises(ValueError):
-        DETECTORS[name]().fit(all_nan)
 
 
 @pytest.mark.xfail(

@@ -15,13 +15,14 @@ If you wrote a detector for tsod 0.3 or earlier, it has to be updated: see [Migr
 Writing a detector
 ------------------
 
-Implement `_detect()`, and optionally `_fit()`, and set `requires` to the data category the detector needs. Do not override `fit()` or `detect()`: they check the input and convert between Series and DataFrame for you.
+Implement `_detect()`, and optionally `_fit()` and `fit_requirement`, and set `requires` to the data category the detector needs. Do not override `fit()` or `detect()`: they check the input and convert between Series and DataFrame for you.
 
 ```python
 import pandas as pd
 
 from tsod.base import Detector
 from tsod.data import EvenlySpacedData, SeriesData
+from tsod.fit_requirements import ConsecutiveFinite
 
 
 class JumpDetector(Detector):
@@ -32,6 +33,10 @@ class JumpDetector(Detector):
     def __init__(self, max_jump: float = 1.0):
         super().__init__()
         self._max_jump = max_jump
+
+    @property
+    def fit_requirement(self) -> ConsecutiveFinite:
+        return ConsecutiveFinite(2)  # one jump needs two neighbours
 
     def _fit(self, data: SeriesData):
         self._max_jump = data.series.diff().abs().max()
@@ -73,6 +78,33 @@ The categories are nested, so evenly spaced data is also sorted data, sorted dat
 Without `requires`, a detector accepts `IndexedData`. Set `requires = SeriesData` only if the detector never reads the index. A subclass inherits its parent's `requires` and can set its own, e.g. `ConstantGradientDetector` inherits `SortedData` from its parent `ConstantValueDetector`.
 
 Keep the hint `data: SeriesData` in `_fit()` and `_detect()` even when `requires` is narrower. A narrower hint such as `data: EvenlySpacedData` makes type checkers report an incompatible override, and it adds nothing: all categories have the same attributes.
+
+### Too little data to fit
+
+A detector that learns a threshold in `_fit()` learns `NaN` from data that is too short or has too many missing values, and then flags nothing. To refuse such data, return a *fit requirement* from the property `fit_requirement`. `fit()` checks the data against it after the `requires` check and before `_fit()`, and raises `ValueError` when it is not met, so `_fit()` only learns. The default, `None`, checks nothing, which suits a detector whose `_fit()` learns nothing.
+
+Most detectors learn from runs of neighbouring values. For them, return `ConsecutiveFinite(n)` from `tsod.fit_requirements`, with `n` the number of consecutive finite values (not NaN, not infinite) one learned value needs: 1 for a threshold on the values themselves (like `RangeDetector`), 2 for differences between neighbours (like `DiffDetector`), the window size for a rolling window (like `RollingStandardDeviationDetector`, which returns `ConsecutiveFinite(self._window_size)`). The error reads like the built-in detectors':
+
+```text
+JumpDetector.fit() needs at least 2 consecutive finite values; got 3 points, 2 finite.
+```
+
+A detector that needs its data spread out differently, such as enough values in every slot of a cycle, defines its own requirement: subclass `FitRequirement` and implement `unmet(data)`, returning what is missing (the end of the sentence "`<Detector>.fit() needs ...`") or `None` when the data is enough. `fit()` adds the detector's name.
+
+```python
+from tsod.fit_requirements import FitRequirement
+
+
+class NonMissingValues(FitRequirement):
+    """At least `n` non-NaN values anywhere in the data."""
+
+    def __init__(self, n: int):
+        self.n = n
+
+    def unmet(self, data: SeriesData) -> str | None:
+        count = data.series.count()
+        return None if count >= self.n else f"at least {self.n} non-NaN values; got {count}."
+```
 
 ### Calling `super()`
 
