@@ -506,11 +506,13 @@ def _grid_coordinates(index: pd.Index) -> tuple[str, np.ndarray]:
     """
     if isinstance(index, pd.DatetimeIndex):
         timezone = "tz-naive" if index.tz is None else "tz-aware"
-        return f"DatetimeIndex ({timezone})", index.as_unit("ns").asi8
+        return f"DatetimeIndex ({timezone})", index.as_unit("ns").astype(
+            "int64"
+        ).to_numpy()
     if isinstance(index, pd.TimedeltaIndex):
-        return "TimedeltaIndex", index.as_unit("ns").asi8
+        return "TimedeltaIndex", index.as_unit("ns").astype("int64").to_numpy()
     if isinstance(index, pd.PeriodIndex):
-        return f"PeriodIndex (freq {index.freqstr})", index.asi8
+        return f"PeriodIndex (freq {index.freqstr})", index.astype("int64").to_numpy()
     return "numeric index", index.to_numpy()
 
 
