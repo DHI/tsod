@@ -58,6 +58,8 @@ Only `RangeDetector` accepts data in any order and with duplicates.
 
 `RollingStandardDeviationDetector` and `HampelDetector` count data points in a window rather than time, so they require evenly spaced data: every step between index values must be equal. Missing samples and clock jitter raise `UnevenSpacingError`. Steps of a float index may differ by floating-point rounding only, so a float index with step 0.1 counts as evenly spaced. The error says how many steps differ from the most common step, and where the first one is.
 
+`SeasonalProfileDetector` requires evenly spaced data in `fit()` only. It takes the slots of the cycle from the first index value and the step of the fit data, and places each value passed to `detect()` on that grid, so the data to detect may have gaps. A value off the grid (another step, a shifted clock or jitter) raises `GridMismatchError`.
+
 Make the steps equal before detection. How depends on what the values measure:
 
 ```python

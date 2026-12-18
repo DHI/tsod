@@ -4,9 +4,19 @@ from collections.abc import Sequence
 import pandas as pd
 import numpy as np
 
-from .base import Detector
+from .base import Detector, _format_step, _uneven_steps
+from .custom_exceptions import (
+    GridMismatchError,
+    InvalidArgumentError,
+    NotFittedError,
+    NotIntegerError,
+    UnevenSpacingError,
+)
 from .data import EvenlySpacedData, SeriesData, SortedData
 from .fit_requirements import ConsecutiveFinite
+
+# Scales the median absolute deviation to the standard deviation of a normal distribution.
+GAUSSIAN_SCALE_FACTOR = 1.4826
 
 
 def _gradient(data: SeriesData, periods: int = 1) -> pd.DataFrame:
@@ -485,3 +495,215 @@ class GradientDetector(Detector):
 
     def __str__(self):
         return f"{self.__class__.__name__}({self._max_gradient}, direction:{self._direction})"
+
+
+def _grid_coordinates(index: pd.Index) -> tuple[str, np.ndarray]:
+    """The kind of `index`, and its values as numbers to place on a grid.
+
+    Time and period values become integers (nanoseconds, or period ordinals,
+    which count the base unit of the frequency), so they stay exact. Numeric
+    values are kept as they are.
+    """
+    if isinstance(index, pd.DatetimeIndex):
+        timezone = "tz-naive" if index.tz is None else "tz-aware"
+        return f"DatetimeIndex ({timezone})", index.as_unit("ns").astype(
+            "int64"
+        ).to_numpy()
+    if isinstance(index, pd.TimedeltaIndex):
+        return "TimedeltaIndex", index.as_unit("ns").astype("int64").to_numpy()
+    if isinstance(index, pd.PeriodIndex):
+        return f"PeriodIndex (freq {index.freqstr})", index.astype("int64").to_numpy()
+    return "numeric index", index.to_numpy()
+
+
+class SeasonalProfileDetector(Detector):
+    """Detect values that are unusual for their position in a repeating cycle.
+
+    `fit` learns the profile of the cycle from normal data: each of the
+    ``period`` slots (position in the cycle, counted in steps) gets the median of
+    its values over all cycles. The spread is the scaled median absolute
+    deviation (MAD) of the residuals from the slot medians, pooled over all
+    slots. `detect` flags a value when its robust z-score,
+    ``(value - slot median) / spread``, exceeds ``threshold``.
+
+    This catches values that are normal for the series as a whole but not at that
+    point in the cycle, e.g. daytime flow at night.
+
+    Slots are fixed by the grid of the fit data: its first index value and its
+    step. `fit` therefore requires evenly spaced data. The data passed to
+    `detect` may have gaps and start anywhere in the cycle, before or after the
+    fit data, but every index value must be on that grid; otherwise `detect`
+    raises `GridMismatchError`. Data on a coarser grid that is a multiple of the
+    step (every 2 hours after fitting on hourly data) is on the grid.
+
+    Parameters
+    ----------
+    period : int
+        Number of time steps in one cycle, e.g. 24 for hourly data with a daily cycle.
+    threshold : float, default=3.0
+        Maximum robust z-score accepted as normal.
+    direction : {'both', 'positive', 'negative'}, default='both'
+        Direction of deviation to detect. 'positive' detects only values above the
+        slot median, 'negative' only values below it.
+
+    Notes
+    -----
+    `fit` requires at least 4 non-missing values in every slot, i.e. at least 4
+    cycles, and raises `ValueError` otherwise. Robustness holds while fewer than
+    half the cycles in a slot are anomalous. `detect` raises `NotFittedError`
+    before `fit`.
+
+    The profile is fixed once fitted, so a drift in level or a change in the
+    cycle (summer and winter demand) shows up as anomalies: fit again on recent
+    normal data now and then. Steps of a DatetimeIndex are counted in UTC, so a
+    cycle that follows the local clock shifts by one slot across a DST change.
+
+    The spread is shared by all slots because a per-slot MAD from only a few cycles
+    is too small and causes many false alarms. This assumes the noise level is
+    similar across the cycle. If more than half the residuals are zero (e.g. a
+    perfectly repeating cycle), the spread is zero and any deviation is an anomaly.
+    Missing values are never anomalies.
+
+    Examples
+    --------
+    >>> t = np.arange(24 * 14)
+    >>> flow = pd.Series(10 + 5 * np.sin(2 * np.pi * t / 24))
+    >>> detector = SeasonalProfileDetector(period=24).fit(flow[: 24 * 7])
+    >>> flow[24 * 10 + 3] = 15  # daytime peak value at night
+    >>> anomalies = detector.detect(flow[24 * 10 :])
+    """
+
+    # Steps of the data to detect may vary; `fit` checks even spacing itself.
+    requires = SortedData
+
+    _MIN_VALUES_PER_SLOT = 4
+
+    def __init__(self, period: int, threshold: float = 3.0, direction: str = "both"):
+        super().__init__()
+
+        if not isinstance(period, (int, np.integer)) or isinstance(period, bool):
+            raise NotIntegerError("period")
+        if period < 2:
+            raise InvalidArgumentError("period", "at least 2")
+        if threshold <= 0:
+            raise InvalidArgumentError("threshold", "positive")
+
+        valid_directions = ("both", "positive", "negative")
+        if direction not in valid_directions:
+            raise ValueError(
+                f"Selected direction, '{direction}' is not a valid direction. Valid directions are: {valid_directions}"
+            )
+
+        self._period: int = int(period)
+        self._threshold: float = threshold
+        self._direction: str = direction
+        self._profile: np.ndarray | None = None
+
+    def _fit(self, data: SeriesData):
+        assert isinstance(data, SortedData)  # guaranteed by `requires`
+        if not data.is_evenly_spaced():
+            raise UnevenSpacingError(
+                f"{type(self).__name__}.fit() takes the slots of the cycle from "
+                f"the index steps and requires evenly spaced data, but "
+                f"{_uneven_steps(data)}"
+            )
+        index = data.frame.index
+        if len(index) < 2:
+            raise ValueError(
+                f"{type(self).__name__}.fit() requires at least 2 values to find "
+                "the step of the index."
+            )
+
+        kind, coordinates = _grid_coordinates(index)
+        self._kind = kind
+        self._origin = coordinates[0]
+        if coordinates.dtype.kind == "f":
+            # The mean step is more exact than any single step. Its error is
+            # at most that of one step (4 ULP of the largest value, as in
+            # tsod.data) divided by the number of steps.
+            n_steps = len(coordinates) - 1
+            self._step = (coordinates[-1] - coordinates[0]) / n_steps
+            largest = max(abs(coordinates[0]), abs(coordinates[-1]))
+            self._step_error = 4 * float(np.spacing(largest)) / n_steps
+        else:
+            self._step = coordinates[1] - coordinates[0]
+            self._step_error = 0.0
+        self._origin_label = index[0]
+        self._step_label = _format_step(index, 0)
+
+        values = data.series.to_numpy(dtype=float)
+        slot = np.arange(len(values)) % self._period
+        by_slot = pd.Series(values).groupby(slot)
+        counts = by_slot.count().reindex(range(self._period), fill_value=0).to_numpy()
+        if (counts < self._MIN_VALUES_PER_SLOT).any():
+            fewest = int(np.argmin(counts))
+            raise ValueError(
+                f"{type(self).__name__}.fit() requires at least "
+                f"{self._MIN_VALUES_PER_SLOT} values in each of the {self._period} "
+                f"slots of the cycle (at least {self._MIN_VALUES_PER_SLOT} cycles), "
+                f"but slot {fewest} has {int(counts[fewest])}."
+            )
+
+        profile = by_slot.median().to_numpy()
+        residuals = values - profile[slot]
+        self._profile = profile
+        self._spread = float(np.nanmedian(np.abs(residuals))) * GAUSSIAN_SCALE_FACTOR
+        return self
+
+    def _slots(self, index: pd.Index) -> np.ndarray:
+        """The slot of each index value on the grid of the fit data."""
+        kind, coordinates = _grid_coordinates(index)
+        if kind != self._kind:
+            raise GridMismatchError(
+                f"{type(self).__name__} was fitted on data with a {self._kind}, "
+                f"but got a {kind}."
+            )
+
+        if isinstance(self._step, float) or coordinates.dtype.kind == "f":
+            position = (coordinates - self._origin) / self._step
+            nearest = np.round(position)
+            # A value is off by 1/2 ULP, and the difference with the origin
+            # adds 1 ULP of the larger one; the error of the step grows with
+            # the number of steps from the origin.
+            larger = np.maximum(np.abs(coordinates), abs(self._origin))
+            tolerance = (
+                4 * np.spacing(larger) + np.abs(nearest) * self._step_error
+            ) / abs(self._step)
+            on_grid = np.abs(position - nearest) <= tolerance
+            steps = nearest.astype(np.int64)
+        else:
+            offset = coordinates - self._origin
+            on_grid = offset % self._step == 0
+            steps = offset // self._step
+
+        if not on_grid.all():
+            off = np.flatnonzero(~on_grid)
+            verb = "is" if len(off) == 1 else "are"
+            raise GridMismatchError(
+                f"{len(off)} of {len(index)} index values {verb} not on the grid "
+                f"of the fit data (from {self._origin_label} in steps of "
+                f"{self._step_label}). The first is {index[off[0]]}."
+            )
+        return steps % self._period
+
+    def _detect(self, data: SeriesData) -> pd.DataFrame:
+        if self._profile is None:
+            raise NotFittedError(
+                tip=f"{type(self).__name__} learns the profile of the cycle in fit()."
+            )
+        if data.frame.empty:
+            return data.frame.astype(bool)
+
+        expected = self._profile[self._slots(data.frame.index)]
+        deviation = data.frame.astype(float).sub(expected, axis=0)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            z_score = deviation / self._spread
+
+        if self._direction == "both":
+            return z_score.abs() > self._threshold
+        if self._direction == "positive":
+            return z_score > self._threshold
+        return z_score < -self._threshold
+
+    def __str__(self):
+        return f"{self.__class__.__name__}(period:{self._period}, threshold:{self._threshold}, direction:{self._direction})"

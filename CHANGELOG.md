@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- `SeasonalProfileDetector`: flags values that are unusual for their position in a repeating cycle (e.g. daytime flow at night). `fit()` learns the median of each slot of the cycle and a robust spread shared by all slots, from evenly spaced data covering at least 4 cycles. `detect()` places each value in its slot from the index, on the grid of the fit data, so it can check short batches and data with gaps; values off that grid raise `GridMismatchError`.
 - User guide page "Custom detectors": how to write a detector, and how to migrate one written for tsod 0.3.
 - Data categories (`tsod.data`): `fit()` and `detect()` sort input into `SeriesData`, `IndexedData`, `SortedData` or `EvenlySpacedData`, and each detector declares the category it needs in the class attribute `requires`.
 
