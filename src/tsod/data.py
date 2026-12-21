@@ -82,14 +82,6 @@ class SeriesData:
 class IndexedData(SeriesData):
     """Data with a datetime, timedelta, period or numeric index, in any order."""
 
-    @property
-    def is_time_index(self) -> bool:
-        """Whether the index is a DatetimeIndex, TimedeltaIndex or PeriodIndex.
-
-        If not, it is numeric: an `IndexedData` index is one or the other.
-        """
-        return _is_time_index(self.frame.index)
-
 
 class SortedData(IndexedData):
     """Data whose index is strictly increasing: no duplicates, no NaN or NaT."""

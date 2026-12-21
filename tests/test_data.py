@@ -243,20 +243,3 @@ def test_numeric_steps_keep_the_dtype_of_the_index():
 def test_steps_of_one_point_are_empty():
     index = pd.date_range("2020", periods=1, freq="h")
     assert len(sorted_data(index).index_steps) == 0
-
-
-@pytest.mark.parametrize(
-    ("index", "expected"),
-    [
-        (pd.date_range("2020", periods=2, freq="h"), True),
-        (pd.timedelta_range("0s", periods=2, freq="s"), True),
-        (pd.period_range("2020", periods=2, freq="M"), True),
-        (pd.RangeIndex(2), False),
-        (pd.Index([0.0, 0.5]), False),
-    ],
-    ids=["datetime", "timedelta", "period", "range", "float"],
-)
-def test_is_time_index(index, expected):
-    data = categorize(frame(index))
-    assert isinstance(data, IndexedData)
-    assert data.is_time_index is expected
