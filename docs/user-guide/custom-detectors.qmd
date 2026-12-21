@@ -71,9 +71,9 @@ The class attribute `requires` declares what the detector needs. tsod checks the
 | `SeriesData` | nothing: any index, any order | | looks at each value on its own and never reads the index (like `RangeDetector`) |
 | `IndexedData` (default) | datetime, timedelta, period or numeric index, any order | `UnsupportedIndexError` | reads the index values but not their order |
 | `SortedData` | as above, index strictly increasing: sorted, no duplicates, no NaN/NaT | `UnsortedIndexError`, `DuplicateIndexError` | compares neighbours, possibly using the time between them (like `DiffDetector`, `GradientDetector` and `ConstantValueDetector`) |
-| `EvenlySpacedData` | as above, every index step equal (float steps up to rounding) | `UnevenSpacingError` | counts points in a window that must span a fixed time: integer `rolling()` windows (like `HampelDetector`) |
+| `EvenlySpacedData` | as above, every index step equal (float steps up to rounding), or a DatetimeIndex with a frequency set | `UnevenSpacingError` | counts points in a window that must span a fixed time or number of calendar periods: integer `rolling()` windows (like `HampelDetector`) |
 
-The categories are nested, so evenly spaced data is also sorted data, sorted data is also `IndexedData`, and all data is `SeriesData`. Pick the most general category that keeps your detector correct: an `EvenlySpacedData` detector forces users with gappy logger data to resample first.
+The categories are nested, so evenly spaced data is also sorted data, sorted data is also `IndexedData`, and all data is `SeriesData`. Pick the most general category that keeps your detector correct: an `EvenlySpacedData` detector forces users with gappy logger data to resample first. With a calendar frequency such as months, the steps of `EvenlySpacedData` are equal periods, not equal durations: `index_steps` gives the time per step (28 to 31 days for months).
 
 Without `requires`, a detector accepts `IndexedData`. Set `requires = SeriesData` only if the detector never reads the index. A subclass inherits its parent's `requires` and can set its own, e.g. `ConstantGradientDetector` inherits `SortedData` from its parent `ConstantValueDetector`.
 

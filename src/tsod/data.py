@@ -10,7 +10,8 @@ wherever a more general one is accepted::
     SeriesData                any index, in any order
     └── IndexedData           datetime, timedelta, period or numeric index
         └── SortedData        index strictly increasing (no duplicates, no NaN)
-            └── EvenlySpacedData  steps between index values are equal
+            └── EvenlySpacedData  steps between index values are equal,
+                                  or a DatetimeIndex with `freq` set
 
 `SortedData.index_steps` gives the steps between index values, in one unit
 per kind of index (see its docstring); detectors that look at the index use
@@ -109,6 +110,10 @@ class SortedData(IndexedData):
         Time, period and integer steps are exact, also above 2**53. Float
         steps carry rounding, so two steps that are equal on paper may differ
         slightly; `is_evenly_spaced()` allows for that.
+
+        Evenly spaced data can have unequal steps: a DatetimeIndex with a
+        calendar `freq` such as "MS" is evenly spaced, and its steps are 28
+        to 31 days.
         """
         index = self.frame.index
         if isinstance(index, pd.PeriodIndex):
@@ -136,13 +141,25 @@ class SortedData(IndexedData):
         return 4 * float(np.spacing(largest))
 
     def is_evenly_spaced(self) -> bool:
-        """Whether every index step is equal, up to float rounding."""
+        """Whether every index step is equal, up to float rounding.
+
+        A DatetimeIndex with `freq` set is also evenly spaced: each step is
+        one period of the frequency, such as a month. pandas checks that
+        `freq` matches the index; tsod never infers it.
+        """
+        index = self.frame.index
+        if isinstance(index, pd.DatetimeIndex) and index.freq is not None:
+            return True
         steps, tolerance = self.index_steps, self._step_tolerance
         return bool(np.all(np.abs(steps - steps[:1]) <= tolerance))
 
 
 class EvenlySpacedData(SortedData):
-    """Sorted data whose index steps are all equal (float steps up to rounding)."""
+    """Sorted data whose index steps are all equal (float steps up to rounding).
+
+    A DatetimeIndex with a frequency set also counts: its steps are equal
+    periods of that frequency, such as months, not equal durations.
+    """
 
 
 def categorize(frame: pd.DataFrame) -> SeriesData:

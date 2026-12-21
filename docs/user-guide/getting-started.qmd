@@ -48,17 +48,21 @@ Every detector except `RangeDetector` needs a [](`pandas.DatetimeIndex`), [](`pa
 
 The index errors say which requirement the data does not meet, and nothing more. This section explains how to fix the data.
 
-Detectors that compare neighbouring points also need a strictly increasing index. They raise `UnsortedIndexError` for an unsorted index or one holding NaN/NaT, and `DuplicateIndexError` when an index value occurs more than once. Combine repeated timestamps first, e.g. by averaging them:
+Detectors that compare neighbouring points also need a strictly increasing index. They raise `UnsortedIndexError` for an unsorted index or one holding NaN/NaT, and `DuplicateIndexError` when an index value occurs more than once. Only `RangeDetector` accepts data in any order and with duplicates.
 
-```python
-data = data.groupby(level=0).mean()
-```
+How to fix repeated timestamps depends on where they come from:
 
-Only `RangeDetector` accepts data in any order and with duplicates.
+- **The same moment, recorded twice**, e.g. after joining two overlapping files. Averaging the rows is safe:
+
+  ```python
+  data = data.groupby(level=0).mean()
+  ```
+
+- **Naive local time in autumn.** When the clock goes back one hour, a logger on local time records the hour from 02:00 twice. The two rows are different hours, so averaging them loses one hour. Attach the time zone instead (see [Time zones](#time-zones)).
 
 ### Uneven data
 
-`RollingStandardDeviationDetector` and `HampelDetector` count data points in a window rather than time, so they require evenly spaced data: every step between index values must be equal. Missing samples and clock jitter raise `UnevenSpacingError`. Steps of a float index may differ by floating-point rounding only, so a float index with step 0.1 counts as evenly spaced. The error states the requirement only; to find the uneven steps, look at `data.index.to_series().diff().value_counts()`.
+`RollingStandardDeviationDetector` and `HampelDetector` count data points in a window rather than time, so they require evenly spaced data: every step between index values must be equal, or the index must have a calendar frequency set (see [Calendar frequencies](#calendar-frequencies)). Missing samples and clock jitter raise `UnevenSpacingError`. Steps of a float index may differ by floating-point rounding only, so a float index with step 0.1 counts as evenly spaced. The error states the requirement only; to find the uneven steps, look at `data.index.to_series().diff().value_counts()`. Monthly data without a frequency raises too: see [Calendar frequencies](#calendar-frequencies).
 
 Make the steps equal before detection. How depends on what the values measure:
 
@@ -71,16 +75,39 @@ Resampling leaves NaN where samples are missing. Without `min_count=1`, `sum()` 
 
 For an integer or float index, reindex onto a fixed step, e.g. `data.reindex(range(0, 50, 10))`. This keeps only the values whose index lies on the new steps: a value at 21 is dropped.
 
-Calendar steps are not of equal length in time. Months have 28 to 31 days, and a day across a DST change has 23 or 25 hours, so monthly data and daily data with a time zone raise. Use periods for them, or drop the time zone:
-
-```python
-monthly = monthly.to_period("M")
-daily = daily.tz_localize(None)  # or daily.to_period("D")
-```
-
 `GradientDetector` and `ConstantGradientDetector` use the time between points, and `DiffDetector` and `ConstantValueDetector` only compare neighbouring values, so all four accept uneven spacing.
 
 `DiffDetector` finds jumps: a change from one sample to the next larger than `max_diff`, whatever the time between them. A change across a gap counts as one jump. For a rate of change per unit of time, such as a level rising too fast, use `GradientDetector`.
+
+### Calendar frequencies
+
+Calendar steps are not of equal length in time. Months have 28 to 31 days, business days skip weekends, and a day across a DST change has 23 or 25 hours. tsod accepts such data as evenly spaced when the index has a frequency set (`data.index.freq`). Each step is then one period of that frequency: a window of 12 points is 12 months for monthly data and 12 business days for business-day data.
+
+`resample()` sets the frequency, so its output is accepted as it is:
+
+```python
+monthly = data.resample("ME").mean()
+```
+
+tsod never guesses a frequency. The frequency is lost when data is read from a file, and `tz_localize()` with a DST time zone drops it. Set it with `asfreq()`, if the timestamps lie on the frequency:
+
+```python
+data = data.asfreq("MS")  # timestamps on the 1st; inserts NaN for missing months
+```
+
+pandas refuses a frequency that does not match the index. A `PeriodIndex` always has a frequency, so `monthly.to_period("M")` also works.
+
+### Time zones
+
+tsod never converts time and has no time zone argument. Data in a fixed offset, such as UTC or standard time all year, needs nothing. Data on naive local clock time is wrong at each DST change: in spring one step of 2 h is only 1 h, and in autumn one hour is repeated, or lost if one row overwrote the other. Attach the time zone before detection, and choose how to resolve ambiguous and missing times according to how the data was recorded:
+
+```python
+data = data.tz_localize("Europe/Copenhagen", ambiguous="infer")
+```
+
+This is enough for hourly or finer data. For daily or coarser data, set the frequency again afterwards, e.g. with `data.asfreq("D")`. Some DST problems leave no trace in the data, such as the 2 h step in spring for `GradientDetector`, so tsod cannot warn about them: you must know which time zone your data is in.
+
+A `TimedeltaIndex` or numeric index needs no conversion if it counts elapsed time. Subtracting the start from naive local timestamps does not give that: the missing and repeated hours remain.
 
 
 Saving and loading

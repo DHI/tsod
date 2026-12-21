@@ -61,6 +61,14 @@ def test_uneven_spacing_error_states_the_requirement_only(
         HampelDetector().detect(smooth.set_axis(datetime_index_one_missing))
 
 
+@pytest.mark.parametrize("detector", EVEN_SPACING, ids=name)
+def test_monthly_resample_output_is_accepted(detector):
+    daily = pd.Series(
+        np.arange(400.0), index=pd.date_range("2020-01-01", periods=400, freq="D")
+    )
+    detector.detect(daily.resample("ME").mean())
+
+
 def test_resampled_data_is_accepted(smooth, datetime_index_one_missing):
     resampled = smooth.set_axis(datetime_index_one_missing).resample("h").mean()
     DiffDetector().detect(resampled)
