@@ -487,16 +487,19 @@ class GradientDetector(Detector):
         return f"{self.__class__.__name__}({self._max_gradient}, direction:{self._direction})"
 
 
-def _index_steps(data: SeriesData) -> pd.Series:
-    """Step from the previous index value to each one, NaT or NaN for the first.
+def _index_steps(data: SeriesData) -> np.ndarray:
+    """Steps between consecutive index values, one fewer than the index.
 
-    A time span for a DatetimeIndex or TimedeltaIndex, and for a PeriodIndex
-    the time between the starts of the periods. A number for a numeric index.
+    `timedelta64` for a DatetimeIndex or TimedeltaIndex, base units of the
+    frequency for a PeriodIndex (1 per month for "M", 2 for "2h"), index units
+    for a numeric index.
     """
     index = data.frame.index
     if isinstance(index, pd.PeriodIndex):
-        index = index.to_timestamp()
-    return pd.Series(index.to_series().diff().to_numpy(), index=data.frame.index)
+        # Ordinals count the frequency's base unit: hours for "2h" periods.
+        return np.diff(index.astype("int64").to_numpy())
+    # .values, not to_numpy(): a tz-aware index gives UTC datetime64, not objects
+    return np.diff(np.asarray(index.values))
 
 
 class GapDetector(Detector):
@@ -510,12 +513,20 @@ class GapDetector(Detector):
     Parameters
     ----------
     max_gap : str, pd.Timedelta or float, optional
-        Longest allowed step between two consecutive points, larger than 0. A
-        time span ("15min") for a DatetimeIndex, TimedeltaIndex or PeriodIndex
-        (the time between the starts of the periods), a number for a numeric
-        index. Steps are compared exactly, so choose a limit between the normal
-        step and a gap, e.g. "15min" for 10-minute data. Default is no limit:
+        Longest allowed step between two consecutive points, larger than 0, in
+        the unit of the index steps:
+
+        - DatetimeIndex, TimedeltaIndex: a time span ("15min").
+        - PeriodIndex: a number of base units of the frequency, never a time
+          span: 1.5 for monthly periods flags a missing month, whatever the
+          month lengths; for "2h" periods the base unit is an hour, so 3.
+        - Numeric index: a number in index units.
+
+        Steps are compared exactly, so choose a limit between the normal step
+        and a gap, e.g. "15min" for 10-minute data. Default is no limit:
         nothing is detected until the detector is fitted or a limit is given.
+        `fit()` stores the largest step: a time span for a datetime or
+        timedelta index, a number otherwise.
 
     Examples
     --------
@@ -553,37 +564,45 @@ class GapDetector(Detector):
             raise ValueError(f"max_gap must be larger than 0, got {max_gap!r}")
         return limit
 
-    def _check_max_gap_fits(self, data: SeriesData) -> None:
+    def _limit(self, data: SeriesData) -> np.timedelta64 | float:
+        """`max_gap` in the unit of `_index_steps`, or TypeError if it cannot be."""
         index = data.frame.index
-        time_index = isinstance(
-            index, (pd.DatetimeIndex, pd.TimedeltaIndex, pd.PeriodIndex)
-        )
-        if time_index and not isinstance(self._max_gap, pd.Timedelta):
+        limit = self._max_gap
+        assert limit is not None
+        time_index = isinstance(index, (pd.DatetimeIndex, pd.TimedeltaIndex))
+        if time_index and not isinstance(limit, pd.Timedelta):
             raise TypeError(
-                f"max_gap={self._max_gap!r} is a number, but the index is a "
+                f"max_gap={limit!r} is a number, but the index is a "
                 f"{type(index).__name__}: give a time span such as '15min'."
             )
-        if not time_index and isinstance(self._max_gap, pd.Timedelta):
+        if isinstance(index, pd.PeriodIndex) and isinstance(limit, pd.Timedelta):
+            unit = index.freqstr.lstrip("0123456789")  # "h" for "2h" periods
             raise TypeError(
-                f"max_gap={self._max_gap} is a time span, but the index is "
+                f"max_gap={limit} is a time span, but the index is a PeriodIndex: "
+                f"give a number of {unit!r} periods, e.g. 1.5 times the normal step."
+            )
+        if not time_index and isinstance(limit, pd.Timedelta):
+            raise TypeError(
+                f"max_gap={limit} is a time span, but the index is "
                 f"numeric ({index.dtype}): give a number."
             )
+        return limit.to_timedelta64() if isinstance(limit, pd.Timedelta) else limit
 
     def _fit(self, data: SeriesData):
         """Set max_gap to the largest step in data."""
         if len(data.frame) < 2:
             raise ValueError("Fitting requires at least two data points")
         largest = _index_steps(data).max()
-        self._max_gap = largest if isinstance(largest, pd.Timedelta) else float(largest)
+        self._max_gap = (
+            pd.Timedelta(largest) if largest.dtype.kind == "m" else float(largest)
+        )
         return self
 
     def _detect(self, data: SeriesData) -> pd.DataFrame:
         df = data.frame
-        if self._max_gap is None:
-            is_gap = np.zeros(len(df), dtype=bool)
-        else:
-            self._check_max_gap_fits(data)
-            is_gap = (_index_steps(data) > self._max_gap).to_numpy()
+        is_gap = np.zeros(len(df), dtype=bool)
+        if self._max_gap is not None:
+            is_gap[1:] = _index_steps(data) > self._limit(data)
         return pd.DataFrame(
             np.repeat(is_gap[:, None], df.shape[1], axis=1),
             index=df.index,

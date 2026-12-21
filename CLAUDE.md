@@ -125,7 +125,7 @@ The library distinguishes between:
 4. **Statistical**:
    - `RollingStandardDeviationDetector` - high variation windows
    - `HampelDetector` (in `src/tsod/hampel.py`) - median absolute deviation, optimized with numba
-5. **Index-based**: `GapDetector` - gaps in the index (first point after a step longer than `max_gap`); ignores the values. `max_gap` is a time span for a datetime, timedelta or period index (time between period starts), a number for a numeric index
+5. **Index-based**: `GapDetector` - gaps in the index (first point after a step longer than `max_gap`); ignores the values. `max_gap` is a time span for a datetime or timedelta index, a number for a numeric index, and for a PeriodIndex a number of base units of the frequency (a time span raises `TypeError`, even for hourly periods)
 6. **Combined**: `CombinedDetector` - combines multiple detectors with OR logic
 
 ### Key Implementation Details

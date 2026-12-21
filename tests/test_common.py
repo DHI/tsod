@@ -124,6 +124,9 @@ def test_fit_all_nan(name, normal_with_nans_and_spike):
     if name in {"ConstantGradient", "ConstantValue", "Hampel"}:
         # fit() learns nothing, so there is nothing to refuse
         assert detector.fit(all_nan) is detector
+    elif name == "Gap":
+        # fit() learns from the index only, so the values do not matter
+        assert detector.fit(all_nan) is detector
     else:
         with pytest.raises(ValueError):
             detector.fit(all_nan)

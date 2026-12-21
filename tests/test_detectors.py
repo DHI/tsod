@@ -759,8 +759,8 @@ class TestGapDetector:
             ("range_index", 1.5),
             ("float_index", 0.15),
             ("timedelta_index", "15s"),  # steps of 10 s
-            ("period_index", "90min"),  # hourly periods
-            ("period_index_2h", "3h"),
+            ("period_index", 1.5),  # hourly periods: 1.5 base units (hours)
+            ("period_index_2h", 3),  # the base unit of "2h" is an hour
         ],
     )
     def test_max_gap_per_index(self, index_name, max_gap, request, smooth):
@@ -768,6 +768,31 @@ class TestGapDetector:
         data = smooth.set_axis(index).drop(index[20])
         result = GapDetector(max_gap=max_gap).detect(data)
         assert result.index[result].tolist() == [index[21]]
+
+    def test_monthly_periods_count_months_not_days(self):
+        """A 31-day month is one step, like a 28-day month."""
+        index = pd.period_range("2020-01", periods=24, freq="M")
+        data = pd.Series(np.arange(24.0), index=index)
+        assert not GapDetector(max_gap=1.5).detect(data).any()
+        result = GapDetector(max_gap=1.5).detect(data.drop(index=index[[5]]))
+        assert result.index[result].tolist() == [index[6]]
+
+    def test_fit_on_monthly_periods_learns_a_number_of_months(self):
+        index = pd.period_range("2020-01", periods=24, freq="M")
+        data = pd.Series(np.arange(24.0), index=index)
+        detector = GapDetector().fit(data)
+        assert str(detector) == "GapDetector(max_gap:1.0)"
+        assert detector.detect(data.drop(index=index[[5]])).sum() == 1
+
+    @pytest.mark.parametrize(
+        ("freq", "unit"), [("h", "h"), ("2h", "h"), ("D", "D"), ("M", "M")]
+    )
+    def test_time_span_on_period_index_raises(self, freq, unit):
+        """Even a fixed-length base unit such as an hour needs a number."""
+        index = pd.period_range("2020-01", periods=5, freq=freq)
+        data = pd.Series(np.arange(5.0), index=index)
+        with pytest.raises(TypeError, match=f"give a number of '{unit}' periods"):
+            GapDetector(max_gap="45D").detect(data)
 
     def test_number_on_time_index_raises(self, smooth, datetime_index_one_missing):
         # A number would otherwise be read as nanoseconds.
