@@ -20,6 +20,7 @@ from tsod import (
     ConstantGradientDetector,
     ConstantValueDetector,
     DiffDetector,
+    GapDetector,
     GradientDetector,
     HampelDetector,
     RangeDetector,
@@ -30,6 +31,7 @@ from tsod.custom_exceptions import WrongInputDataTypeError
 DETECTORS = {
     "Range": RangeDetector,
     "Diff": DiffDetector,
+    "Gap": lambda: GapDetector(max_step="90min"),
     "Gradient": GradientDetector,
     "ConstantGradient": ConstantGradientDetector,
     "ConstantValue": ConstantValueDetector,
@@ -121,6 +123,9 @@ def test_fit_all_nan(name, normal_with_nans_and_spike):
     detector = DETECTORS[name]()
     if name in {"ConstantGradient", "ConstantValue", "Hampel"}:
         # fit() learns nothing, so there is nothing to refuse
+        assert detector.fit(all_nan) is detector
+    elif name == "Gap":
+        # fit() learns from the index only, so the values do not matter
         assert detector.fit(all_nan) is detector
     else:
         with pytest.raises(ValueError):

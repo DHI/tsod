@@ -125,7 +125,8 @@ The library distinguishes between:
 4. **Statistical**:
    - `RollingStandardDeviationDetector` - high variation windows
    - `HampelDetector` (in `src/tsod/hampel.py`) - median absolute deviation, optimized with numba
-5. **Combined**: `CombinedDetector` - combines multiple detectors with OR logic
+5. **Index-based**: `GapDetector` - gaps in the index (first point after a step longer than `max_step`); ignores the values. `max_step` is in the unit of the index: a time span for a datetime or timedelta index, a whole number of periods for a PeriodIndex (periods, not base units: 1 for "2h" periods), a number for a numeric index; a wrong type, or a string without a unit (`"2"`), raises `TypeError`. `fit()` sets it to the `quantile` (default 1.0, the largest) of the steps; without `max_step` or `fit()`, `detect()` raises `ValueError`
+6. **Combined**: `CombinedDetector` - combines multiple detectors with OR logic
 
 ### Key Implementation Details
 
@@ -158,7 +159,7 @@ The library distinguishes between:
 
 ## Important Conventions
 
-- **Index types**: every detector except `RangeDetector` needs a DatetimeIndex, TimedeltaIndex, PeriodIndex or numeric index. The `requires` attribute shows what else a detector needs: `RangeDetector` accepts any index, any order and duplicates; Gradient, ConstantGradient, ConstantValue and Diff need sorted data; RollingStd and Hampel count points in a window and need evenly spaced data
+- **Index types**: every detector except `RangeDetector` needs a DatetimeIndex, TimedeltaIndex, PeriodIndex or numeric index. The `requires` attribute shows what else a detector needs: `RangeDetector` accepts any index, any order and duplicates; Gradient, ConstantGradient, ConstantValue, Diff and Gap need sorted data; RollingStd and Hampel count points in a window and need evenly spaced data
 - **Return values**: `detect()` returns booleans of the input's type (Series or DataFrame), never modifies input
 - **Direction parameter**: Several detectors support `direction="both|positive|negative"` for asymmetric detection
 - **Window sizes**: Window-based detectors use integer window sizes (number of points, not time spans)

@@ -1,6 +1,7 @@
 """Simple univariate anomaly detectors"""
 
 from collections.abc import Sequence
+from typing import cast
 import pandas as pd
 import numpy as np
 
@@ -485,3 +486,135 @@ class GradientDetector(Detector):
 
     def __str__(self):
         return f"{self.__class__.__name__}({self._max_gradient}, direction:{self._direction})"
+
+
+def _index_steps(data: SeriesData) -> np.ndarray:
+    """Steps between consecutive index values: `timedelta64` for a datetime or
+    timedelta index, periods for a PeriodIndex, index units otherwise."""
+    index = data.frame.index
+    if isinstance(index, pd.PeriodIndex):
+        # Ordinals count the frequency's base unit (hours for "2h" periods);
+        # divide by the multiple to count periods.
+        assert index.freq is not None  # a PeriodIndex always has one
+        return np.diff(index.astype("int64").to_numpy()) / index.freq.n
+    # .values, not to_numpy(): a tz-aware index gives UTC datetime64, not objects
+    return np.diff(np.asarray(index.values))
+
+
+class GapDetector(Detector):
+    """Detect gaps in the index, e.g. telemetry dropouts.
+
+    Flags the first point after a step longer than `max_step`. Only the index
+    is used, not the values. A gap at the end of the data is not flagged.
+
+    Parameters
+    ----------
+    max_step : str, pd.Timedelta, int or float, optional
+        Longest allowed step, in the unit of the index: a time span ("15min")
+        for a datetime or timedelta index, a whole number of periods for a
+        PeriodIndex, a number for a numeric index. Without it, call `fit()`.
+    quantile : float, default 1.0
+        Quantile of the steps that `fit()` uses as `max_step`; 1.0 is the
+        largest step. Lower values ignore a gap in the training data, but
+        also flag the longest normal steps.
+
+    Notes
+    -----
+    `fit()` allows only steps it has seen. Fit on data that includes a 25-hour
+    DST day or a leap year, if the data has them, or give `max_step`.
+
+    Examples
+    --------
+    >>> detector = GapDetector(max_step="15min")
+    >>> anomalies = detector.detect(data)
+
+    >>> detector = GapDetector().fit(normal_data)  # max_step = largest step
+    >>> anomalies = detector.detect(data)
+    """
+
+    # Steps between neighbours are only meaningful in increasing order.
+    requires = SortedData
+
+    def __init__(
+        self,
+        max_step: str | pd.Timedelta | float | None = None,
+        quantile: float = 1.0,
+    ):
+        super().__init__()
+        if not 0.0 < quantile <= 1.0:
+            raise ValueError(f"quantile must be above 0 and at most 1, got {quantile}")
+        self._quantile = float(quantile)
+        self._max_step: pd.Timedelta | float | None = self._validate_max_step(max_step)
+
+    @staticmethod
+    def _validate_max_step(max_step) -> pd.Timedelta | float | None:
+        if max_step is None:
+            return None
+        if isinstance(max_step, str) and not any(c.isalpha() for c in max_step):
+            raise TypeError(f"max_step={max_step!r} has no unit.")  # pandas: 2 ns
+        # np.timedelta64 subclasses np.integer, but is a time span.
+        if isinstance(max_step, (int, float, np.number)) and not isinstance(
+            max_step, np.timedelta64
+        ):
+            limit = float(max_step)
+            positive = limit > 0.0
+        else:
+            limit = pd.Timedelta(max_step)
+            positive = limit > pd.Timedelta(0)
+        if not positive:  # also refuses NaN and NaT
+            raise ValueError(f"max_step must be larger than 0, got {max_step!r}")
+        return limit
+
+    def _fit(self, data: SeriesData):
+        """Set max_step to the quantile of the steps in data."""
+        if len(data.frame) < 2:
+            raise ValueError("Fitting requires at least two data points")
+        limit = np.quantile(_index_steps(data), self._quantile)
+        index = data.frame.index
+        if isinstance(index, (pd.DatetimeIndex, pd.TimedeltaIndex)):
+            # numpy's stubs type every quantile as a float, but the quantile
+            # of timedelta64 steps is a timedelta64.
+            self._max_step = pd.Timedelta(cast(np.timedelta64, limit))
+        elif isinstance(index, pd.PeriodIndex):
+            # Steps are whole periods, so "longer than 1.5" is "longer than 1".
+            self._max_step = float(np.floor(limit))
+        else:
+            self._max_step = float(limit)
+        return self
+
+    def _limit(self, data: SeriesData) -> np.timedelta64 | float:
+        """`max_step` in the unit of `_index_steps`."""
+        limit = self._max_step
+        if limit is None:
+            raise ValueError(
+                "GapDetector.detect() needs max_step, given or from fit()."
+            )
+        index = data.frame.index
+        is_span = isinstance(limit, pd.Timedelta)
+        if isinstance(index, (pd.DatetimeIndex, pd.TimedeltaIndex)):
+            required, fits = "a time span", is_span
+        elif isinstance(index, pd.PeriodIndex):
+            required = "a whole number of periods"
+            fits = not is_span and float(limit).is_integer()
+        else:
+            required, fits = "a number", not is_span
+        if not fits:
+            raise TypeError(
+                f"max_step must be {required} for a {type(index).__name__}, "
+                f"got {limit!r}."
+            )
+        return limit.to_timedelta64() if isinstance(limit, pd.Timedelta) else limit
+
+    def _detect(self, data: SeriesData) -> pd.DataFrame:
+        df = data.frame
+        limit = self._limit(data)
+        is_gap = np.zeros(len(df), dtype=bool)
+        is_gap[1:] = _index_steps(data) > limit
+        return pd.DataFrame(
+            np.repeat(is_gap[:, None], df.shape[1], axis=1),
+            index=df.index,
+            columns=df.columns,
+        )
+
+    def __str__(self):
+        return f"{self.__class__.__name__}(max_step:{self._max_step})"
