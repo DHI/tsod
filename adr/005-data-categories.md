@@ -45,8 +45,6 @@ Even spacing is strict for every index type: all steps must be equal. Datetime, 
 
 **Suggest the fix in `UnevenSpacingError`** (a resample at the median step for a time index, a reindex for an integer index, a scale to whole numbers for a float index). Implemented first. Rejected in the PR #102 review: the suggestion has to guess an aggregation (`.mean()` is wrong for rainfall, which must be summed), its integer reindex dropped values off the grid, and it gave resample calls that fail for monthly data and for daily data across a DST change. The guide explains the choices instead.
 
-**Describe the uneven steps in `UnevenSpacingError`** (how many steps differ from the most common step, that step, and the first pair of index values with another step), and suggest a fix in the other errors (`pd.to_datetime`, `sort_index()`, `groupby`). Implemented first. Rejected in the PR #114 review: the message code was about a third of `base.py`, describing patterns such as DST changes or monthly data has to guess again, and the description needed the private float tolerance of `SortedData` outside `data.py`. Each error states the requirement only.
-
 **Compare float steps exactly.** Implemented first, so every index type had the same rule without a tolerance. Rejected because a float index with step 0.1 then raises, and to a user its steps are equal.
 
 **A relative tolerance for float steps** (steps within 1e-3 of a step, the earlier `FLOAT_TOLERANCE`, or the 1e-9 default of `math.isclose`). Rejected: the value is a heuristic, and a fixed fraction of the step does not scale with rounding error, which grows with the size of the index values (an index near 1e6 with step 0.1 rounds by about 1e-9 of a step).
