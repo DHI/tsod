@@ -5,7 +5,7 @@
 ### Added
 - User guide page "Custom detectors": how to write a detector, and how to migrate one written for tsod 0.3.
 - Data categories (`tsod.data`): `fit()` and `detect()` sort input into `SeriesData`, `IndexedData`, `SortedData` or `EvenlySpacedData`, and each detector declares the category it needs in the class attribute `requires`.
-- `GapDetector` flags the first point after a gap in the index (e.g. telemetry dropouts), using a given `max_gap` or the largest step learned with `fit()`. It accepts any sorted index: `max_gap` is a time span for a datetime or timedelta index and a number for a numeric index. For a PeriodIndex it is a number of base units of the frequency, never a time span (1.5 on monthly periods flags a missing month, whatever the month lengths).
+- `GapDetector` flags the first point after a gap in the index (e.g. telemetry dropouts): a step longer than `max_step`. It accepts any sorted index, and `max_step` is in the unit of the index: a time span for a datetime or timedelta index, a whole number of periods for a PeriodIndex (also for "2h" periods), a number for a numeric index. `fit()` sets `max_step` to the largest step in the data, or to a lower `quantile` of the steps to ignore a gap left in the training data.
 
 ### Fixed
 - `ConstantValueDetector`, `RollingStandardDeviationDetector` and `HampelDetector` return an empty boolean result for empty input. Before, they returned float64 or raised `IndexError` / `ValueError`.

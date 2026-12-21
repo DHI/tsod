@@ -31,7 +31,7 @@ from tsod.custom_exceptions import WrongInputDataTypeError
 DETECTORS = {
     "Range": RangeDetector,
     "Diff": DiffDetector,
-    "Gap": lambda: GapDetector(max_gap="90min"),
+    "Gap": lambda: GapDetector(max_step="90min"),
     "Gradient": GradientDetector,
     "ConstantGradient": ConstantGradientDetector,
     "ConstantValue": ConstantValueDetector,

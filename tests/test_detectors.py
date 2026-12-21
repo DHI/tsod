@@ -677,11 +677,11 @@ class TestGapDetector:
 
     def test_flags_first_point_after_gap(self, smooth, datetime_index_one_missing):
         data = smooth.set_axis(datetime_index_one_missing)
-        result = GapDetector(max_gap="90min").detect(data)
+        result = GapDetector(max_step="90min").detect(data)
         assert result.index[result].tolist() == [pd.Timestamp("2020-01-01 21:00")]
 
     @pytest.mark.parametrize(
-        "max_gap",
+        "max_step",
         [
             "90min",
             pd.Timedelta("90min"),
@@ -689,39 +689,51 @@ class TestGapDetector:
             np.timedelta64(90, "m"),
         ],
     )
-    def test_max_gap_as_time_span(self, max_gap, smooth, datetime_index_one_missing):
+    def test_max_step_as_time_span(self, max_step, smooth, datetime_index_one_missing):
         data = smooth.set_axis(datetime_index_one_missing)
-        assert GapDetector(max_gap=max_gap).detect(data).sum() == 1
+        assert GapDetector(max_step=max_step).detect(data).sum() == 1
 
-    def test_step_equal_to_max_gap_is_not_flagged(
+    def test_step_equal_to_max_step_is_not_flagged(
         self, smooth, datetime_index_one_missing
     ):
         data = smooth.set_axis(datetime_index_one_missing)
-        assert not GapDetector(max_gap="2h").detect(data).any()
+        assert not GapDetector(max_step="2h").detect(data).any()
 
-    def test_default_flags_nothing(self, smooth, datetime_index_one_missing):
-        data = smooth.set_axis(datetime_index_one_missing)
-        assert not GapDetector().detect(data).any()
+    def test_without_max_step_or_fit_raises(self, smooth):
+        with pytest.raises(ValueError, match="needs max_step"):
+            GapDetector().detect(smooth)
 
     def test_fit_learns_largest_step(self, smooth, datetime_index_one_missing):
         gap_data = smooth.set_axis(datetime_index_one_missing)
 
         detector = GapDetector().fit(smooth)  # hourly, no gap
+        assert str(detector) == "GapDetector(max_step:0 days 01:00:00)"
         assert detector.detect(gap_data).tolist() == [i == 20 for i in range(48)]
 
-        detector = GapDetector().fit(gap_data)  # the 2 h step is now normal
+        detector = GapDetector().fit(gap_data)  # the 2 h step is now allowed
         assert not detector.detect(gap_data).any()
+
+    def test_fit_replaces_given_max_step(self, smooth):
+        detector = GapDetector(max_step="5h").fit(smooth)
+        assert str(detector) == "GapDetector(max_step:0 days 01:00:00)"
+
+    def test_fit_quantile_ignores_one_gap_in_training_data(
+        self, smooth, datetime_index_one_missing
+    ):
+        gap_data = smooth.set_axis(datetime_index_one_missing)
+        detector = GapDetector(quantile=0.95).fit(gap_data)
+        assert detector.detect(gap_data).tolist() == [i == 20 for i in range(48)]
 
     def test_fit_needs_two_points(self, smooth):
         with pytest.raises(ValueError, match="at least two data points"):
             GapDetector().fit(smooth.iloc[:1])
 
-    def test_values_are_ignored(self, smooth, datetime_index_one_missing):
-        all_nan = pd.Series(np.nan, index=datetime_index_one_missing)
-        result = GapDetector(max_gap="90min").fit(all_nan).detect(all_nan)
-        assert result.sum() == 0  # fit learned the 2 h step from the index
+    def test_one_point_flags_nothing(self, smooth):
+        assert not GapDetector(max_step="90min").detect(smooth.iloc[:1]).any()
 
-        result = GapDetector(max_gap="90min").detect(all_nan)
+    def test_values_are_ignored(self, datetime_index_one_missing):
+        all_nan = pd.Series(np.nan, index=datetime_index_one_missing)
+        result = GapDetector(max_step="90min").detect(all_nan)
         assert result.tolist() == [i == 20 for i in range(48)]
 
     def test_frame_gets_same_flags_in_every_column(
@@ -729,10 +741,42 @@ class TestGapDetector:
     ):
         series = smooth.set_axis(datetime_index_one_missing)
         frame = pd.DataFrame({"a": series, "b": np.nan})
-        result = GapDetector(max_gap="90min").detect(frame)
-        expected = GapDetector(max_gap="90min").detect(series)
+        result = GapDetector(max_step="90min").detect(frame)
+        expected = GapDetector(max_step="90min").detect(series)
         assert result["a"].tolist() == expected.tolist()
         assert result["b"].tolist() == expected.tolist()
+
+    # --- Steps that vary on the calendar --------------------------------------
+
+    def test_monthly_timestamps(self):
+        """Fitted on any stretch, the 31-day months are allowed."""
+        index = pd.date_range("2020-01-01", periods=24, freq="MS")
+        data = pd.Series(np.arange(24.0), index=index)
+        detector = GapDetector().fit(data.iloc[:3])
+        assert str(detector) == "GapDetector(max_step:31 days 00:00:00)"
+        assert not detector.detect(data).any()
+        result = detector.detect(data.drop(index=index[[5]]))
+        assert result.index[result].tolist() == [index[6]]
+
+    def test_daily_local_timestamps_fitted_without_the_25_hour_day(self):
+        """The documented limit: fit on summer data flags the autumn DST day."""
+        index = pd.date_range(
+            "2020-06-01", periods=180, freq="D", tz="Europe/Copenhagen"
+        )
+        data = pd.Series(np.arange(180.0), index=index)
+        result = GapDetector().fit(data.iloc[:30]).detect(data)
+        assert result.index[result].tolist() == [
+            pd.Timestamp("2020-10-26", tz="Europe/Copenhagen")
+        ]
+        assert not GapDetector(max_step="25h").detect(data).any()
+
+    def test_periods_are_counted_in_periods(self):
+        index = pd.period_range("2020-01-01", periods=10, freq="2h")
+        data = pd.Series(np.arange(10.0), index=index)
+        detector = GapDetector().fit(data)
+        assert str(detector) == "GapDetector(max_step:1.0)"  # one period, not 2 h
+        result = detector.detect(data.drop(index=index[[5]]))
+        assert result.index[result].tolist() == [index[6]]
 
     # --- Index: sorted; steps may vary, the detector compares them -------------
 
@@ -754,73 +798,62 @@ class TestGapDetector:
         assert result.index[result].tolist() == [index[21]]
 
     @pytest.mark.parametrize(
-        ("index_name", "max_gap"),
+        ("index_name", "max_step"),
         [
             ("range_index", 1.5),
             ("float_index", 0.15),
             ("timedelta_index", "15s"),  # steps of 10 s
-            ("period_index", 1.5),  # hourly periods: 1.5 base units (hours)
-            ("period_index_2h", 3),  # the base unit of "2h" is an hour
+            ("period_index", 1),
+            ("period_index_2h", 1),  # one "2h" period
         ],
     )
-    def test_max_gap_per_index(self, index_name, max_gap, request, smooth):
+    def test_max_step_per_index(self, index_name, max_step, request, smooth):
         index = request.getfixturevalue(index_name)
         data = smooth.set_axis(index).drop(index[20])
-        result = GapDetector(max_gap=max_gap).detect(data)
+        result = GapDetector(max_step=max_step).detect(data)
         assert result.index[result].tolist() == [index[21]]
-
-    def test_monthly_periods_count_months_not_days(self):
-        """A 31-day month is one step, like a 28-day month."""
-        index = pd.period_range("2020-01", periods=24, freq="M")
-        data = pd.Series(np.arange(24.0), index=index)
-        assert not GapDetector(max_gap=1.5).detect(data).any()
-        result = GapDetector(max_gap=1.5).detect(data.drop(index=index[[5]]))
-        assert result.index[result].tolist() == [index[6]]
-
-    def test_fit_on_monthly_periods_learns_a_number_of_months(self):
-        index = pd.period_range("2020-01", periods=24, freq="M")
-        data = pd.Series(np.arange(24.0), index=index)
-        detector = GapDetector().fit(data)
-        assert str(detector) == "GapDetector(max_gap:1.0)"
-        assert detector.detect(data.drop(index=index[[5]])).sum() == 1
-
-    @pytest.mark.parametrize(
-        ("freq", "unit"), [("h", "h"), ("2h", "h"), ("D", "D"), ("M", "M")]
-    )
-    def test_time_span_on_period_index_raises(self, freq, unit):
-        """Even a fixed-length base unit such as an hour needs a number."""
-        index = pd.period_range("2020-01", periods=5, freq=freq)
-        data = pd.Series(np.arange(5.0), index=index)
-        with pytest.raises(TypeError, match=f"give a number of '{unit}' periods"):
-            GapDetector(max_gap="45D").detect(data)
 
     def test_number_on_time_index_raises(self, smooth, datetime_index_one_missing):
         # A number would otherwise be read as nanoseconds.
         data = smooth.set_axis(datetime_index_one_missing)
-        with pytest.raises(TypeError, match="give a time span"):
-            GapDetector(max_gap=15).detect(data)
+        with pytest.raises(TypeError, match="must be a time span for a DatetimeIndex"):
+            GapDetector(max_step=15).detect(data)
 
     def test_time_span_on_numeric_index_raises(self, smooth):
-        with pytest.raises(TypeError, match="give a number"):
-            GapDetector(max_gap="15min").detect(smooth.reset_index(drop=True))
+        with pytest.raises(TypeError, match="must be a number for a RangeIndex"):
+            GapDetector(max_step="15min").detect(smooth.reset_index(drop=True))
+
+    @pytest.mark.parametrize("max_step", ["1h", 1.5])
+    def test_period_index_needs_whole_periods(self, max_step, smooth, period_index):
+        with pytest.raises(
+            TypeError, match="must be a whole number of periods for a PeriodIndex"
+        ):
+            GapDetector(max_step=max_step).detect(smooth.set_axis(period_index))
 
     def test_refuses_unsorted_index(self, smooth, unsorted_index):
         with pytest.raises(UnsortedIndexError):
-            GapDetector(max_gap="90min").detect(smooth.set_axis(unsorted_index))
+            GapDetector(max_step="90min").detect(smooth.set_axis(unsorted_index))
 
     def test_refuses_date_strings(self, smooth, date_string_index):
         with pytest.raises(UnsupportedIndexError):
-            GapDetector(max_gap="90min").detect(smooth.set_axis(date_string_index))
+            GapDetector(max_step="90min").detect(smooth.set_axis(date_string_index))
 
     # --- Invalid arguments ----------------------------------------------------
 
     @pytest.mark.parametrize(
-        "max_gap", [0, -1, np.nan, "0min", "-15min", pd.NaT, "fifteen minutes"]
+        "max_step", [0, -1, np.nan, "0min", "-15min", pd.NaT, "fifteen minutes"]
     )
-    def test_max_gap_not_larger_than_zero(self, max_gap):
+    def test_max_step_not_larger_than_zero(self, max_step):
         with pytest.raises(ValueError):
-            GapDetector(max_gap=max_gap)
+            GapDetector(max_step=max_step)
 
-    def test_max_gap_bool(self):
-        with pytest.raises(TypeError):
-            GapDetector(max_gap=True)
+    @pytest.mark.parametrize("max_step", ["2", "1.5", "-15"])
+    def test_string_without_unit(self, max_step):
+        # pandas would read "2" as 2 nanoseconds
+        with pytest.raises(TypeError, match="has no unit"):
+            GapDetector(max_step=max_step)
+
+    @pytest.mark.parametrize("quantile", [0, -0.1, 1.1, np.nan])
+    def test_quantile_outside_zero_to_one(self, quantile):
+        with pytest.raises(ValueError, match="quantile"):
+            GapDetector(quantile=quantile)
