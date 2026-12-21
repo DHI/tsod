@@ -1,6 +1,6 @@
 # ADR-006: Time zones and calendar frequencies are stated by the user
 
-**Status**: Accepted
+**Status**: Accepted, point 3 amended by #117 (index errors state the requirement only)
 
 **Date**: 2026-12
 
@@ -42,6 +42,8 @@ A window must never span other steps than the user thinks, without an error.
 
 3. **`UnevenSpacingError` and `DuplicateIndexError` state facts and suggest no fix.** `UnevenSpacingError` also names the pattern when it recognises one, e.g. steps of 23 h or 25 h at a DST change, or steps of 28 to 31 days as in monthly data without `freq`. `DuplicateIndexError` says how many values repeat and where the first one is. The user guide explains the choices. The hints in `UnsupportedIndexError` and `UnsortedIndexError` (`pd.to_datetime`, `sort_index()`, dropping NaN/NaT) stay: they need no guess about the data.
 
+   *Amended (#117)*: every index error states the requirement only. `UnevenSpacingError` names no pattern and describes no steps, `DuplicateIndexError` does not count the repeated values, and no error suggests a fix, including `UnsupportedIndexError` and `UnsortedIndexError`. The user guide explains the choices, including the DST and monthly cases.
+
 Points 2 and 3 amend ADR-005: point 2 its rule that even spacing is strict for every index type, point 3 the `groupby` hint in `DuplicateIndexError`. The rest of ADR-005 stands.
 
 Relative time (a `TimedeltaIndex` or a numeric index) needs no conversion if it counts elapsed time. Subtracting the start from naive local timestamps does not give that: the missing and repeated hours remain.
@@ -73,7 +75,7 @@ Relative time (a `TimedeltaIndex` or a numeric index) needs no conversion if it 
 
 - "Evenly spaced" gets a second meaning for a `DatetimeIndex`: equal elapsed steps, or a frequency set on the index. With a calendar frequency, steps are equal periods, not equal durations. A detector that needs a fixed duration per step must use the elapsed time between points.
 - `freq` is lost when data is read from a file, and `tz_localize` with a DST time zone drops it. Users set it again with `asfreq()`.
-- The pattern recognition in `UnevenSpacingError` is extra code to maintain.
+- The pattern recognition in `UnevenSpacingError` is extra code to maintain. (Dropped by #117.)
 
 **Limits that apply to every option**: users must know which time zone their data is in. Some DST problems leave no trace in the data (the 2 h step in spring for Gradient detectors, an overwritten hour in autumn), so only the user guide can warn about them.
 
@@ -85,7 +87,6 @@ Not done yet:
 
 - `SortedData.is_evenly_spaced()` in `data.py`: also return `True` for a `DatetimeIndex` whose `freq` is set. `freq` survives `Detector.validate()`, so `categorize()` sees it.
 - Tests: monthly data with `freq` is evenly spaced, without `freq` it is not (`test_calendar_months_are_uneven`). Add `CustomBusinessDay` with holidays, and naive local time at a DST change, which still raises.
-- `UnevenSpacingError`: remove the `resample()`/`reindex()` suggestion, which already contradicts ADR-005, and name recognised patterns.
-- `DuplicateIndexError`: replace the `groupby` hint with the facts.
+- `UnevenSpacingError` and `DuplicateIndexError`: done by #117, which states the requirement only (no pattern, no facts, no hint).
 - User guide: rewrite the calendar section around `freq` and `asfreq`, and drop the `daily.tz_localize(None)` advice. Add naive local time. Explain when repeated timestamps can be averaged and when they are a DST change.
 - CLAUDE.md: update "monthly periods are even, monthly timestamps are not".
