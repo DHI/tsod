@@ -42,7 +42,7 @@ A window must never span other steps than the user thinks, without an error.
 
 3. **Index errors state the requirement only.** They describe neither the data nor a fix: `UnevenSpacingError` names no pattern (DST change, monthly data), `DuplicateIndexError` does not count the repeated values or suggest `groupby`, and `UnsupportedIndexError` and `UnsortedIndexError` suggest no conversion. The user guide explains the choices, including the DST and monthly cases.
 
-Points 2 and 3 amend ADR-005: point 2 its rule that even spacing is strict for every index type, point 3 its error messages (the `groupby` hint and the description of uneven steps). The rest of ADR-005 stands.
+Point 2 amends ADR-005, which requires every index step to be equal: a DatetimeIndex with `freq` set now counts as evenly spaced even when its steps differ, e.g. 31 and 29 days for months. The rest of ADR-005 stands.
 
 Relative time (a `TimedeltaIndex` or a numeric index) needs no conversion if it counts elapsed time. Subtracting the start from naive local timestamps does not give that: the missing and repeated hours remain.
 
