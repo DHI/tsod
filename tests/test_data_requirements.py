@@ -137,12 +137,14 @@ def test_string_index_raises(detector, smooth, date_string_index):
 def test_index_errors_state_the_requirement_only(smooth, date_string_index):
     """No error suggests a fix: the user guide explains the choices."""
     duplicate = pd.concat([smooth.iloc[:10], smooth.iloc[9:]])
+    strings = smooth.set_axis(date_string_index)
     cases = [
         (
-            smooth.set_axis(date_string_index),
+            strings,
             UnsupportedIndexError,
             "requires a DatetimeIndex, TimedeltaIndex, PeriodIndex or numeric "
-            "index. Got Index with dtype object.",
+            # object in pandas 2, str in pandas 3
+            f"index. Got Index with dtype {strings.index.dtype}.",
         ),
         (
             smooth.set_axis(smooth.index.insert(3, pd.NaT).delete(4)),
