@@ -15,7 +15,6 @@ from .custom_exceptions import (
     WrongInputDataTypeError,
 )
 from .data import (
-    EvenlySpacedData,
     IndexedData,
     SeriesData,
     SortedData,
@@ -192,37 +191,22 @@ class Detector(ABC):
         )
 
     def _unsupported_index_error(self, index: pd.Index) -> UnsupportedIndexError:
-        """Explain that `index` is not a datetime, timedelta, period or numeric index."""
-        message = (
+        """State that `index` is not a datetime, timedelta, period or numeric index."""
+        return UnsupportedIndexError(
             f"{type(self).__name__} requires a DatetimeIndex, TimedeltaIndex, "
-            f"PeriodIndex or numeric index. Got {type(index).__name__} with dtype "
-            f"{index.dtype} instead. Convert date strings first, e.g. with "
-            "data.set_axis(pd.to_datetime(data.index))."
+            f"PeriodIndex or numeric index. Got {type(index).__name__} with "
+            f"dtype {index.dtype}."
         )
-        if issubclass(self.requires, EvenlySpacedData):
-            message += (
-                " To treat the rows as evenly spaced steps, replace the index "
-                "with a RangeIndex, e.g. data.reset_index(drop=True)."
-            )
-        return UnsupportedIndexError(message)
 
     def _unsorted_error(self, index: pd.Index) -> ValueError:
-        """Explain why `index` is not strictly increasing."""
+        """State why `index` is not strictly increasing."""
         name = type(self).__name__
         if index.hasnans:
-            return UnsortedIndexError(
-                f"{name} requires an index without missing values, but it holds "
-                "NaN or NaT. Drop those rows first, e.g. with "
-                "data[data.index.notna()]."
-            )
+            return UnsortedIndexError(f"{name} requires an index without NaN or NaT.")
         if index.is_monotonic_increasing:
-            return DuplicateIndexError(
-                f"{name} requires unique index values, but some occur more than "
-                "once. Combine them first, e.g. with data.groupby(level=0).mean()."
-            )
+            return DuplicateIndexError(f"{name} requires unique index values.")
         return UnsortedIndexError(
-            f"{name} requires an index sorted in increasing order. Sort the "
-            "data first, e.g. with data.sort_index()."
+            f"{name} requires an index sorted in increasing order."
         )
 
     def __str__(self):

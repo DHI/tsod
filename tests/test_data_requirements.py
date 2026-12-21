@@ -86,7 +86,7 @@ def test_neighbour_comparing_detectors_raise_on_unsorted_data(
 @pytest.mark.parametrize("detector", EVEN_SPACING + ANY_SPACING, ids=name)
 def test_neighbour_comparing_detectors_raise_on_duplicate_index(detector, smooth):
     duplicate = pd.concat([smooth.iloc[:10], smooth.iloc[9:]])
-    with pytest.raises(DuplicateIndexError, match=r"groupby\(level=0\)"):
+    with pytest.raises(DuplicateIndexError, match="unique index values"):
         detector.detect(duplicate)
 
 
@@ -99,7 +99,7 @@ def test_neighbour_comparing_detectors_raise_on_missing_index_values(detector, s
 
 def test_unsorted_duplicates_are_reported_as_unsorted(smooth):
     duplicate = pd.concat([smooth.iloc[:10], smooth.iloc[9:]])
-    with pytest.raises(UnsortedIndexError, match="sort_index"):
+    with pytest.raises(UnsortedIndexError, match="sorted in increasing order"):
         DiffDetector().detect(duplicate.iloc[::-1])
 
 
@@ -126,22 +126,32 @@ def test_string_index_raises(detector, smooth, date_string_index):
         detector.detect(smooth.set_axis(date_string_index))
 
 
-def test_unsupported_index_error_suggests_converting_date_strings(
-    smooth, date_string_index
-):
-    with pytest.raises(UnsupportedIndexError, match=r"pd\.to_datetime"):
-        GradientDetector().detect(smooth.set_axis(date_string_index))
-
-
-def test_unsupported_index_error_suggests_a_range_index_for_counting_detectors(
-    smooth, date_string_index
-):
-    data = smooth.set_axis(date_string_index)
-    with pytest.raises(UnsupportedIndexError, match=r"data\.reset_index\(drop=True\)"):
-        HampelDetector().detect(data)
-    with pytest.raises(UnsupportedIndexError) as error:
-        GradientDetector().detect(data)
-    assert "reset_index" not in str(error.value)
+def test_index_errors_state_the_requirement_only(smooth, date_string_index):
+    """No error suggests a fix: the user guide explains the choices."""
+    duplicate = pd.concat([smooth.iloc[:10], smooth.iloc[9:]])
+    cases = [
+        (
+            smooth.set_axis(date_string_index),
+            UnsupportedIndexError,
+            "requires a DatetimeIndex, TimedeltaIndex, PeriodIndex or numeric "
+            "index. Got Index with dtype object.",
+        ),
+        (
+            smooth.set_axis(smooth.index.insert(3, pd.NaT).delete(4)),
+            UnsortedIndexError,
+            "requires an index without NaN or NaT.",
+        ),
+        (duplicate, DuplicateIndexError, "requires unique index values."),
+        (
+            smooth.iloc[::-1],
+            UnsortedIndexError,
+            "requires an index sorted in increasing order.",
+        ),
+    ]
+    for data, error, requirement in cases:
+        with pytest.raises(error) as raised:
+            HampelDetector().detect(data)
+        assert str(raised.value) == f"HampelDetector {requirement}"
 
 
 @pytest.mark.parametrize(
