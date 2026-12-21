@@ -1,6 +1,6 @@
 # ADR-005: Data categories checked against a `requires` attribute
 
-**Status**: Accepted, amended by [ADR-006](006-time-zones-and-calendar-frequencies.md) and by #117 (index errors state the requirement only)
+**Status**: Accepted, amended by [ADR-006](006-time-zones-and-calendar-frequencies.md)
 
 **Date**: 2026-12
 
@@ -25,8 +25,6 @@ SeriesData                    any index, any order
 
 Each detector declares the category it needs in the class attribute `requires` (default `IndexedData`). Only `RangeDetector` and `CombinedDetector` declare `SeriesData`: Range never reads the index, and Combined leaves the check to its detectors. The default is `IndexedData` rather than `SeriesData`, so a custom detector accepts an index of strings or other objects only when its author says so. The base class checks the category against `requires` and raises `UnsupportedIndexError`, `UnsortedIndexError`, `DuplicateIndexError` or `UnevenSpacingError`. Each error states the requirement the data does not meet, and nothing more: no description of the data and no suggested fix. How to fix the data is left to the user guide.
 
-*Amended (#117)*: first, `UnevenSpacingError` described the uneven steps (how many differ from the most common step, that step, and the first pair of index values with another step), and the other errors suggested a fix. Agreed in the PR #114 review to drop both: the descriptions and hints were about a third of `base.py`, a description that names a pattern (DST, monthly data) has to guess again, and `UnevenSpacingError` needed the private float tolerance of `SortedData` outside `data.py`.
-
 `_fit()` and `_detect()` always receive the category object, hinted as `data: SeriesData`, and read the pandas data from `data.frame` or `data.series`.
 
 `SortedData` excludes duplicate index values. Detectors that compare neighbours would otherwise divide by a zero time step or count a repeated timestamp as a step, so duplicates raise `DuplicateIndexError` up front. `RangeDetector` looks at each value on its own and still accepts them.
@@ -46,6 +44,8 @@ Even spacing is strict for every index type: all steps must be equal. Datetime, 
 **Pass plain pandas to detectors without a category hint**, to keep custom detectors written for tsod 0.3 working. Rejected: it needs a second code path (a `pd.Series` for `_fit`, a `pd.DataFrame` for `_detect`), and a subclass calling `super()._detect(data)` breaks when parent and child get different types. We accepted breaking custom detectors and documented the migration instead (user guide, "Custom detectors").
 
 **Suggest the fix in `UnevenSpacingError`** (a resample at the median step for a time index, a reindex for an integer index, a scale to whole numbers for a float index). Implemented first. Rejected in the PR #102 review: the suggestion has to guess an aggregation (`.mean()` is wrong for rainfall, which must be summed), its integer reindex dropped values off the grid, and it gave resample calls that fail for monthly data and for daily data across a DST change. The guide explains the choices instead.
+
+**Describe the uneven steps in `UnevenSpacingError`** (how many steps differ from the most common step, that step, and the first pair of index values with another step), and suggest a fix in the other errors (`pd.to_datetime`, `sort_index()`, `groupby`). Implemented first. Rejected in the PR #114 review: the message code was about a third of `base.py`, describing patterns such as DST changes or monthly data has to guess again, and the description needed the private float tolerance of `SortedData` outside `data.py`. Each error states the requirement only.
 
 **Compare float steps exactly.** Implemented first, so every index type had the same rule without a tolerance. Rejected because a float index with step 0.1 then raises, and to a user its steps are equal.
 
