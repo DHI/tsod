@@ -5,7 +5,6 @@ from typing_extensions import Self
 from pathlib import Path
 import joblib
 
-import numpy as np
 import pandas as pd
 
 from .custom_exceptions import (
@@ -40,57 +39,6 @@ def load(path: Union[str, Path]):
     """
 
     return joblib.load(path)
-
-
-_TIME_UNITS = (
-    ("D", 86_400 * 10**9),
-    ("h", 3_600 * 10**9),
-    ("min", 60 * 10**9),
-    ("s", 10**9),
-    ("ms", 10**6),
-    ("us", 10**3),
-    ("ns", 1),
-)
-"""Units to name a time step in, largest first, with their size in nanoseconds."""
-
-
-def _format_step(index: pd.Index, i: int) -> str:
-    """The step from `index[i]` to `index[i + 1]`: "10min", "2h" or "10".
-
-    A time step is the time that passes, also across a DST change, in the
-    largest unit it is a whole number of. A period step counts the base unit
-    of the frequency (hours for "2h", months for "M").
-    """
-    if isinstance(index, (pd.DatetimeIndex, pd.TimedeltaIndex)):
-        values = index.as_unit("ns").astype("int64").to_numpy()
-        ns = int(values[i + 1] - values[i])
-        unit, size = next((u, s) for u, s in _TIME_UNITS if ns % s == 0)
-        return f"{ns // size}{unit}"
-    if isinstance(index, pd.PeriodIndex):
-        ordinals = index.astype("int64").to_numpy()
-        return f"{ordinals[i + 1] - ordinals[i]}{index.freqstr.lstrip('0123456789')}"
-    return f"{index[i + 1] - index[i]:g}"
-
-
-def _uneven_steps(data: SortedData) -> str:
-    """Describe which index steps of unevenly spaced `data` differ."""
-    index = data.frame.index
-    steps, tolerance = data.index_steps, data._step_tolerance
-    # Group equal steps (up to rounding) and take the largest group; on a
-    # tie, the group of smaller steps.
-    ordered = np.sort(steps)
-    groups = np.split(ordered, np.flatnonzero(np.diff(ordered) > tolerance) + 1)
-    common = max(groups, key=len)[0]
-    equal = np.abs(steps - common) <= tolerance
-    differ = np.flatnonzero(~equal)
-    first = int(differ[0])
-    verb = "differs" if len(differ) == 1 else "differ"
-    common_at = int(np.argmax(equal))
-    return (
-        f"{len(differ)} of {len(steps)} index steps {verb} from the most common "
-        f"step ({_format_step(index, common_at)}). The first is between "
-        f"{index[first]} and {index[first + 1]}."
-    )
 
 
 class Detector(ABC):
@@ -240,8 +188,7 @@ class Detector(ABC):
         assert isinstance(data, SortedData)
         raise UnevenSpacingError(
             f"{type(self).__name__} counts data points and requires evenly "
-            f"spaced data, but {_uneven_steps(data)} Make the steps equal "
-            "first, e.g. with resample() or reindex()."
+            "spaced data: all index steps equal."
         )
 
     def _unsupported_index_error(self, index: pd.Index) -> UnsupportedIndexError:

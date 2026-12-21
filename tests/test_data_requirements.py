@@ -48,54 +48,17 @@ def test_point_counting_detectors_raise_on_uneven_data(
         detector.detect(smooth.set_axis(datetime_index_one_missing))
 
 
-def test_uneven_spacing_error_reports_the_steps(smooth, datetime_index_one_missing):
+def test_uneven_spacing_error_states_the_requirement_only(
+    smooth, datetime_index_one_missing
+):
     with pytest.raises(
         UnevenSpacingError,
         match=(
-            r"but 1 of 47 index steps differs from the most common step \(1h\)\. "
-            r"The first is between 2020-01-01 19:00:00 and 2020-01-01 21:00:00\. "
-            r"Make the steps equal first, e\.g\. with resample\(\) or reindex\(\)\.$"
+            r"^HampelDetector counts data points and requires evenly spaced "
+            r"data: all index steps equal\.$"
         ),
     ):
         HampelDetector().detect(smooth.set_axis(datetime_index_one_missing))
-
-
-def test_uneven_spacing_error_counts_every_step_that_differs():
-    data = pd.Series(np.arange(5.0), index=[0, 10, 21, 30, 40])
-    with pytest.raises(
-        UnevenSpacingError,
-        match=r"2 of 4 index steps differ from the most common step \(10\)\. "
-        r"The first is between 10 and 21\.",
-    ):
-        HampelDetector().detect(data)
-
-
-def test_uneven_spacing_error_takes_the_smaller_step_on_a_tie():
-    data = pd.Series(np.arange(5.0), index=[0, 10, 20, 40, 60])
-    with pytest.raises(
-        UnevenSpacingError,
-        match=r"most common step \(10\)\. The first is between 20 and 40\.",
-    ):
-        HampelDetector().detect(data)
-
-
-def test_uneven_spacing_error_groups_float_steps_equal_up_to_rounding(float_index):
-    data = pd.Series(np.arange(47.0), index=float_index.delete(20))
-    with pytest.raises(
-        UnevenSpacingError,
-        match=r"1 of 46 index steps differs from the most common step \(0\.1\)",
-    ):
-        HampelDetector().detect(data)
-
-
-def test_uneven_spacing_error_gives_the_time_that_passes_across_dst():
-    index = pd.date_range("2024-03-29", periods=4, freq="D", tz="Europe/Copenhagen")
-    with pytest.raises(
-        UnevenSpacingError,
-        match=r"most common step \(1D\)\. The first is between "
-        r"2024-03-31 00:00:00\+01:00 and 2024-04-01 00:00:00\+02:00\.",
-    ):
-        HampelDetector().detect(pd.Series(np.arange(4.0), index=index))
 
 
 def test_resampled_data_is_accepted(smooth, datetime_index_one_missing):
@@ -306,22 +269,13 @@ def test_range_detector_accepts_period_index(smooth, period_index):
     pd.testing.assert_series_equal(result, data > 1.0)
 
 
-def test_uneven_spacing_error_counts_period_steps_in_the_base_unit(
-    smooth, period_index_2h
-):
+def test_missing_2h_period_is_uneven(smooth, period_index_2h):
     data = smooth.iloc[1:].set_axis(period_index_2h.delete(20))
-    with pytest.raises(
-        UnevenSpacingError,
-        match=r"most common step \(2h\)\. "
-        r"The first is between 2020-01-02 14:00 and 2020-01-02 18:00\.",
-    ):
+    with pytest.raises(UnevenSpacingError):
         HampelDetector().detect(data)
 
 
-def test_uneven_spacing_error_on_monthly_periods():
+def test_missing_month_in_monthly_periods_is_uneven():
     index = pd.period_range("2024-01", periods=6, freq="M").delete(3)
-    with pytest.raises(
-        UnevenSpacingError,
-        match=r"most common step \(1M\)\. The first is between 2024-03 and 2024-05\.",
-    ):
+    with pytest.raises(UnevenSpacingError):
         HampelDetector().detect(pd.Series(np.arange(5.0), index=index))

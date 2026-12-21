@@ -98,7 +98,7 @@ class TestHampelDetector:
         assert result.tolist() == expected.tolist()
 
     def test_refuses_missing_timestamp(self, smooth, datetime_index_one_missing):
-        with pytest.raises(UnevenSpacingError, match=r"most common step \(1h\)"):
+        with pytest.raises(UnevenSpacingError):
             HampelDetector().detect(smooth.set_axis(datetime_index_one_missing))
 
     def test_refuses_unsorted_index(self, smooth, unsorted_index):
