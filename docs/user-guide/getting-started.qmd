@@ -46,7 +46,7 @@ Index requirements
 ------------------
 Every detector except `RangeDetector` needs a [](`pandas.DatetimeIndex`), [](`pandas.TimedeltaIndex`), [](`pandas.PeriodIndex`) or numeric index (such as the default `RangeIndex`); other indexes raise `UnsupportedIndexError`. Convert date strings first, e.g. with `data.set_axis(pd.to_datetime(data.index))`. `RangeDetector` looks at each value on its own and accepts any index.
 
-The index errors say which requirement the data does not meet, and nothing more. This section explains how to fix the data.
+The index errors say which requirement the data does not meet, and nothing more. This section explains how to fix the data; [Index errors](#index-errors) lists the common causes of each error.
 
 Detectors that compare neighbouring points also need a strictly increasing index. They raise `UnsortedIndexError` for an unsorted index or one holding NaN/NaT, and `DuplicateIndexError` when an index value occurs more than once. Only `RangeDetector` accepts data in any order and with duplicates.
 
@@ -62,7 +62,7 @@ How to fix repeated timestamps depends on where they come from:
 
 ### Uneven data
 
-`RollingStandardDeviationDetector` and `HampelDetector` count data points in a window rather than time, so they require evenly spaced data: every step between index values must be equal, or the index must have a calendar frequency set (see [Calendar frequencies](#calendar-frequencies)). Missing samples and clock jitter raise `UnevenSpacingError`. Steps of a float index may differ by floating-point rounding only, so a float index with step 0.1 counts as evenly spaced. The error states the requirement only; to find the uneven steps, look at `data.index.to_series().diff().value_counts()`. Monthly data without a frequency raises too: see [Calendar frequencies](#calendar-frequencies).
+`RollingStandardDeviationDetector` and `HampelDetector` count data points in a window rather than time, so they require evenly spaced data: every step between index values must be equal, or the index must have a calendar frequency set (see [Calendar frequencies](#calendar-frequencies)). Missing samples and clock jitter raise `UnevenSpacingError`. Steps of a float index may differ by floating-point rounding only, so a float index with step 0.1 counts as evenly spaced. The error states the requirement only: see [Index errors](#index-errors) for the common causes and how to find the uneven steps.
 
 Make the steps equal before detection. How depends on what the values measure:
 
@@ -107,7 +107,40 @@ data = data.tz_localize("Europe/Copenhagen", ambiguous="infer")
 
 This is enough for hourly or finer data. For daily or coarser data, set the frequency again afterwards, e.g. with `data.asfreq("D")`. Some DST problems leave no trace in the data, such as the 2 h step in spring for `GradientDetector`, so tsod cannot warn about them: you must know which time zone your data is in.
 
+`ambiguous="infer"` needs both rows of the repeated autumn hour. If the logger overwrote one of them, `tz_localize()` raises `AmbiguousTimeError`, because the data no longer says which of the two hours the row belongs to. A row in the missing spring hour, e.g. 02:00, raises `NonExistentTimeError`. Only you know what the logger did. If you cannot tell, mark the rows as missing, drop them and fill the gap they leave with NaN:
+
+```python
+data = data.tz_localize("Europe/Copenhagen", ambiguous="NaT", nonexistent="NaT")
+data = data[data.index.notna()].asfreq("h")  # NaN where the hour was
+```
+
 A `TimedeltaIndex` or numeric index needs no conversion if it counts elapsed time. Subtracting the start from naive local timestamps does not give that: the missing and repeated hours remain.
+
+### Index errors
+
+The errors name the requirement, not the cause. These are the common causes, and where to read about the fix:
+
+| Error | Common cause | Fix |
+|---|---|---|
+| `UnsupportedIndexError` | Dates read as text, e.g. from a CSV file | `data.set_axis(pd.to_datetime(data.index))`, or `parse_dates` when reading |
+| `UnsortedIndexError` | Files joined in the wrong order with `pd.concat` | `data.sort_index()` |
+| | NaN or NaT in the index, e.g. dates that could not be parsed | `data[data.index.notna()]` |
+| `DuplicateIndexError` | Overlapping files joined | `data.groupby(level=0).mean()`, see [Index requirements](#index-requirements) |
+| | Naive local time: the repeated hour in autumn | Attach the time zone, see [Time zones](#time-zones) |
+| `UnevenSpacingError` | Missing samples or clock jitter | Resample, see [Uneven data](#uneven-data) |
+| | Monthly, yearly or business-day data without a frequency, e.g. read from a file | `data.asfreq("MS")` or `data.to_period("M")`, see [Calendar frequencies](#calendar-frequencies) |
+| | Daily data with a time zone across a DST change (steps of 23 h and 25 h), e.g. after `tz_localize()` | `data.asfreq("D")` |
+| | Naive local time: the skipped hour in spring (one step of 2 h) | Attach the time zone, see [Time zones](#time-zones) |
+
+To see which steps are uneven, count the step sizes and list where they differ from the most common one:
+
+```python
+steps = data.index.to_series().diff().iloc[1:]
+steps.value_counts()  # how many steps of each size
+steps[steps != steps.mode()[0]]  # where the steps differ, by the later timestamp
+```
+
+A single step of 2 h at the end of March in hourly data points to naive local time. Steps of 28 to 31 days point to monthly data without a frequency.
 
 
 Saving and loading
