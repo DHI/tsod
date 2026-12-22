@@ -2,7 +2,7 @@
 <html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
 
 <meta charset="utf-8">
-<meta name="generator" content="quarto-1.11.9">
+<meta name="generator" content="quarto-1.11.10">
 
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
 
@@ -80,10 +80,10 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="../site_libs/quarto-html/tippy.umd.min.js"></script>
 <script src="../site_libs/quarto-html/anchor.min.js"></script>
 <link href="../site_libs/quarto-html/tippy.css" rel="stylesheet">
-<link href="../site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-c93025ad43199b37c97217bfed81a3d5.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-fae47caf9e852e6e4b6ee8ceec8e0f71.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-ba607cfecd353f746fd7cd6096686cd7.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -363,15 +363,15 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </tr>
 <tr class="even">
 <td><code>EvenlySpacedData</code></td>
-<td>as above, every index step equal (float steps up to rounding)</td>
+<td>as above, every index step equal (float steps up to rounding), or a DatetimeIndex with a frequency set</td>
 <td><code>UnevenSpacingError</code></td>
-<td>counts points in a window that must span a fixed time: integer <code>rolling()</code> windows (like <code>HampelDetector</code>)</td>
+<td>counts points in a window that must span a fixed time or number of calendar periods: integer <code>rolling()</code> windows (like <code>HampelDetector</code>)</td>
 </tr>
 </tbody>
 </table>
-<p>The categories are nested, so evenly spaced data is also sorted data, sorted data is also <code>IndexedData</code>, and all data is <code>SeriesData</code>. Pick the most general category that keeps your detector correct: an <code>EvenlySpacedData</code> detector forces users with gappy logger data to resample first.</p>
+<p>The categories are nested, so evenly spaced data is also sorted data, sorted data is also <code>IndexedData</code>, and all data is <code>SeriesData</code>. Pick the most general category that keeps your detector correct: an <code>EvenlySpacedData</code> detector forces users with gappy logger data to resample first. With a calendar frequency such as months, the steps of <code>EvenlySpacedData</code> are equal periods, not equal durations: <code>index_steps</code> gives the time per step (28 to 31 days for months).</p>
 <p>Without <code>requires</code>, a detector accepts <code>IndexedData</code>. Set <code>requires = SeriesData</code> only if the detector never reads the index. A subclass inherits its parent’s <code>requires</code> and can set its own, e.g.&nbsp;<code>ConstantGradientDetector</code> inherits <code>SortedData</code> from its parent <code>ConstantValueDetector</code>.</p>
-<p>Keep the hint <code>data: SeriesData</code> in <code>_fit()</code> and <code>_detect()</code> even when <code>requires</code> is narrower. A narrower hint such as <code>data: EvenlySpacedData</code> makes type checkers report an incompatible override, and it adds nothing: all categories have the same attributes.</p>
+<p>Keep the hint <code>data: SeriesData</code> in <code>_fit()</code> and <code>_detect()</code> even when <code>requires</code> is narrower. A narrower hint such as <code>data: EvenlySpacedData</code> makes type checkers report an incompatible override. Narrower categories add only two attributes, both on <code>SortedData</code> and narrower: <code>index_steps</code> gives the steps between neighbouring index values, as <code>timedelta64</code> for a datetime or timedelta index, base units of the frequency for a period index (1 per month for monthly periods) and index units for a numeric index, and <code>is_evenly_spaced()</code>. To use one, narrow inside the method with <code>assert isinstance(data, SortedData)</code>.</p>
 </section>
 <section id="too-little-data-to-fit" class="level3">
 <h3 class="anchored" data-anchor-id="too-little-data-to-fit">Too little data to fit</h3>

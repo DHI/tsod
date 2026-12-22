@@ -2,7 +2,7 @@
 <html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
 
 <meta charset="utf-8">
-<meta name="generator" content="quarto-1.11.9">
+<meta name="generator" content="quarto-1.11.10">
 
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
 
@@ -79,10 +79,10 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="../site_libs/quarto-html/tippy.umd.min.js"></script>
 <script src="../site_libs/quarto-html/anchor.min.js"></script>
 <link href="../site_libs/quarto-html/tippy.css" rel="stylesheet">
-<link href="../site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-c93025ad43199b37c97217bfed81a3d5.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-fae47caf9e852e6e4b6ee8ceec8e0f71.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-ba607cfecd353f746fd7cd6096686cd7.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -221,6 +221,9 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#index-requirements" id="toc-index-requirements" class="nav-link" data-scroll-target="#index-requirements">Index requirements</a>
   <ul class="collapse">
   <li><a href="#uneven-data" id="toc-uneven-data" class="nav-link" data-scroll-target="#uneven-data">Uneven data</a></li>
+  <li><a href="#calendar-frequencies" id="toc-calendar-frequencies" class="nav-link" data-scroll-target="#calendar-frequencies">Calendar frequencies</a></li>
+  <li><a href="#time-zones" id="toc-time-zones" class="nav-link" data-scroll-target="#time-zones">Time zones</a></li>
+  <li><a href="#index-errors" id="toc-index-errors" class="nav-link" data-scroll-target="#index-errors">Index errors</a></li>
   </ul></li>
   <li><a href="#saving-and-loading" id="toc-saving-and-loading" class="nav-link" data-scroll-target="#saving-and-loading">Saving and loading</a></li>
   </ul></li>
@@ -264,7 +267,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </ol>
 <section id="example" class="level2">
 <h2 class="anchored" data-anchor-id="example">Example</h2>
-<div id="bb823d08" class="cell">
+<div id="96f1a4b7" class="cell">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> pandas <span class="im">as</span> pd</span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> tsod <span class="im">import</span> RangeDetector</span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>rd <span class="op">=</span> RangeDetector(max_value<span class="op">=</span><span class="fl">2.0</span>)</span>
@@ -272,43 +275,129 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>anom <span class="op">=</span> rd.detect(data)</span>
 <span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>anom</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
-<div id="87da06f7" class="cell">
+<div id="6c189b48" class="cell">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>data[anom] <span class="co"># get anomalous data</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
-<div id="f53eb6ff" class="cell">
+<div id="026d4344" class="cell">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>data[<span class="op">~</span>anom]  <span class="co"># get normal data</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 </section>
 <section id="index-requirements" class="level2">
 <h2 class="anchored" data-anchor-id="index-requirements">Index requirements</h2>
 <p>Every detector except <code>RangeDetector</code> needs a <a href="https://pandas.pydata.org/docs/reference/api/pandas.DatetimeIndex.html#pandas.DatetimeIndex"><code>pandas.DatetimeIndex</code></a>, <a href="https://pandas.pydata.org/docs/reference/api/pandas.TimedeltaIndex.html#pandas.TimedeltaIndex"><code>pandas.TimedeltaIndex</code></a>, <a href="https://pandas.pydata.org/docs/reference/api/pandas.PeriodIndex.html#pandas.PeriodIndex"><code>pandas.PeriodIndex</code></a> or numeric index (such as the default <code>RangeIndex</code>); other indexes raise <code>UnsupportedIndexError</code>. Convert date strings first, e.g.&nbsp;with <code>data.set_axis(pd.to_datetime(data.index))</code>. <code>RangeDetector</code> looks at each value on its own and accepts any index.</p>
-<p>Detectors that compare neighbouring points also need a strictly increasing index. They raise <code>UnsortedIndexError</code> for an unsorted index or one holding NaN/NaT, and <code>DuplicateIndexError</code> when an index value occurs more than once. Combine repeated timestamps first, e.g.&nbsp;by averaging them:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>data <span class="op">=</span> data.groupby(level<span class="op">=</span><span class="dv">0</span>).mean()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>Only <code>RangeDetector</code> accepts data in any order and with duplicates.</p>
+<p>The index errors say which requirement the data does not meet, and nothing more. This section explains how to fix the data; <a href="#index-errors">Index errors</a> lists the common causes of each error.</p>
+<p>Detectors that compare neighbouring points also need a strictly increasing index. They raise <code>UnsortedIndexError</code> for an unsorted index or one holding NaN/NaT, and <code>DuplicateIndexError</code> when an index value occurs more than once. Only <code>RangeDetector</code> accepts data in any order and with duplicates.</p>
+<p>How to fix repeated timestamps depends on where they come from:</p>
+<ul>
+<li><p><strong>The same moment, recorded twice</strong>, e.g.&nbsp;after joining two overlapping files. Averaging the rows is safe:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>data <span class="op">=</span> data.groupby(level<span class="op">=</span><span class="dv">0</span>).mean()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div></li>
+<li><p><strong>Naive local time in autumn.</strong> When the clock goes back one hour, a logger on local time records the hour from 02:00 twice. The two rows are different hours, so averaging them loses one hour. Attach the time zone instead (see <a href="#time-zones">Time zones</a>).</p></li>
+</ul>
 <section id="uneven-data" class="level3">
 <h3 class="anchored" data-anchor-id="uneven-data">Uneven data</h3>
-<p><code>RollingStandardDeviationDetector</code> and <code>HampelDetector</code> count data points in a window rather than time, so they require evenly spaced data: every step between index values must be equal. Missing samples and clock jitter raise <code>UnevenSpacingError</code>. Steps of a float index may differ by floating-point rounding only, so a float index with step 0.1 counts as evenly spaced. The error says how many steps differ from the most common step, and where the first one is.</p>
+<p><code>RollingStandardDeviationDetector</code> and <code>HampelDetector</code> count data points in a window rather than time, so they require evenly spaced data: every step between index values must be equal, or the index must have a calendar frequency set (see <a href="#calendar-frequencies">Calendar frequencies</a>). Missing samples and clock jitter raise <code>UnevenSpacingError</code>. Steps of a float index may differ by floating-point rounding only, so a float index with step 0.1 counts as evenly spaced. The error states the requirement only: see <a href="#index-errors">Index errors</a> for the common causes and how to find the uneven steps.</p>
 <p>Make the steps equal before detection. How depends on what the values measure:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a>level <span class="op">=</span> level.resample(<span class="st">"10min"</span>).mean()  <span class="co"># a state, such as water level: average</span></span>
 <span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>rain <span class="op">=</span> rain.resample(<span class="st">"10min"</span>).<span class="bu">sum</span>(min_count<span class="op">=</span><span class="dv">1</span>)  <span class="co"># a total, such as rainfall: add up</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Resampling leaves NaN where samples are missing. Without <code>min_count=1</code>, <code>sum()</code> would give 0 for them instead, which reads as a dry period.</p>
 <p>For an integer or float index, reindex onto a fixed step, e.g.&nbsp;<code>data.reindex(range(0, 50, 10))</code>. This keeps only the values whose index lies on the new steps: a value at 21 is dropped.</p>
-<p>Calendar steps are not of equal length in time. Months have 28 to 31 days, and a day across a DST change has 23 or 25 hours, so monthly data and daily data with a time zone raise. Use periods for them, or drop the time zone:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a>monthly <span class="op">=</span> monthly.to_period(<span class="st">"M"</span>)</span>
-<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>daily <span class="op">=</span> daily.tz_localize(<span class="va">None</span>)  <span class="co"># or daily.to_period("D")</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p><code>GradientDetector</code> and <code>ConstantGradientDetector</code> use the time between points, and <code>DiffDetector</code> and <code>ConstantValueDetector</code> only compare neighbouring values, so all four accept uneven spacing.</p>
 <p><code>DiffDetector</code> finds jumps: a change from one sample to the next larger than <code>max_diff</code>, whatever the time between them. A change across a gap counts as one jump. For a rate of change per unit of time, such as a level rising too fast, use <code>GradientDetector</code>.</p>
+</section>
+<section id="calendar-frequencies" class="level3">
+<h3 class="anchored" data-anchor-id="calendar-frequencies">Calendar frequencies</h3>
+<p>Calendar steps are not of equal length in time. Months have 28 to 31 days, business days skip weekends, and a day across a DST change has 23 or 25 hours. tsod accepts such data as evenly spaced when the index has a frequency set (<code>data.index.freq</code>). Each step is then one period of that frequency: a window of 12 points is 12 months for monthly data and 12 business days for business-day data.</p>
+<p><code>resample()</code> sets the frequency, so its output is accepted as it is:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a>monthly <span class="op">=</span> data.resample(<span class="st">"ME"</span>).mean()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>tsod never guesses a frequency. The frequency is lost when data is read from a file, and <code>tz_localize()</code> with a DST time zone drops it. Set it with <code>asfreq()</code>, if the timestamps lie on the frequency:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a>data <span class="op">=</span> data.asfreq(<span class="st">"MS"</span>)  <span class="co"># timestamps on the 1st; inserts NaN for missing months</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>pandas refuses a frequency that does not match the index. A <code>PeriodIndex</code> always has a frequency, so <code>monthly.to_period("M")</code> also works.</p>
+</section>
+<section id="time-zones" class="level3">
+<h3 class="anchored" data-anchor-id="time-zones">Time zones</h3>
+<p>tsod never converts time and has no time zone argument. Data in a fixed offset, such as UTC or standard time all year, needs nothing. Data on naive local clock time is wrong at each DST change: in spring one step of 2 h is only 1 h, and in autumn one hour is repeated, or lost if one row overwrote the other. Attach the time zone before detection, and choose how to resolve ambiguous and missing times according to how the data was recorded:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a>data <span class="op">=</span> data.tz_localize(<span class="st">"Europe/Copenhagen"</span>, ambiguous<span class="op">=</span><span class="st">"infer"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>This is enough for hourly or finer data. For daily or coarser data, set the frequency again afterwards, e.g.&nbsp;with <code>data.asfreq("D")</code>. Some DST problems leave no trace in the data, such as the 2 h step in spring for <code>GradientDetector</code>, so tsod cannot warn about them: you must know which time zone your data is in.</p>
+<p><code>ambiguous="infer"</code> needs both rows of the repeated autumn hour. If the logger overwrote one of them, <code>tz_localize()</code> raises <code>AmbiguousTimeError</code>, because the data no longer says which of the two hours the row belongs to. A row in the missing spring hour, e.g.&nbsp;02:00, raises <code>NonExistentTimeError</code>. Only you know what the logger did. If you cannot tell, mark the rows as missing, drop them and fill the gap they leave with NaN:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a>data <span class="op">=</span> data.tz_localize(<span class="st">"Europe/Copenhagen"</span>, ambiguous<span class="op">=</span><span class="st">"NaT"</span>, nonexistent<span class="op">=</span><span class="st">"NaT"</span>)</span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a>data <span class="op">=</span> data[data.index.notna()].asfreq(<span class="st">"h"</span>)  <span class="co"># NaN where the hour was</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A <code>TimedeltaIndex</code> or numeric index needs no conversion if it counts elapsed time. Subtracting the start from naive local timestamps does not give that: the missing and repeated hours remain.</p>
+</section>
+<section id="index-errors" class="level3">
+<h3 class="anchored" data-anchor-id="index-errors">Index errors</h3>
+<p>The errors name the requirement, not the cause. These are the common causes, and where to read about the fix:</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Error</th>
+<th>Common cause</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>UnsupportedIndexError</code></td>
+<td>Dates read as text, e.g.&nbsp;from a CSV file</td>
+<td><code>data.set_axis(pd.to_datetime(data.index))</code>, or <code>parse_dates</code> when reading</td>
+</tr>
+<tr class="even">
+<td><code>UnsortedIndexError</code></td>
+<td>Files joined in the wrong order with <code>pd.concat</code></td>
+<td><code>data.sort_index()</code></td>
+</tr>
+<tr class="odd">
+<td></td>
+<td>NaN or NaT in the index, e.g.&nbsp;dates that could not be parsed</td>
+<td><code>data[data.index.notna()]</code></td>
+</tr>
+<tr class="even">
+<td><code>DuplicateIndexError</code></td>
+<td>Overlapping files joined</td>
+<td><code>data.groupby(level=0).mean()</code>, see <a href="#index-requirements">Index requirements</a></td>
+</tr>
+<tr class="odd">
+<td></td>
+<td>Naive local time: the repeated hour in autumn</td>
+<td>Attach the time zone, see <a href="#time-zones">Time zones</a></td>
+</tr>
+<tr class="even">
+<td><code>UnevenSpacingError</code></td>
+<td>Missing samples or clock jitter</td>
+<td>Resample, see <a href="#uneven-data">Uneven data</a></td>
+</tr>
+<tr class="odd">
+<td></td>
+<td>Monthly, yearly or business-day data without a frequency, e.g.&nbsp;read from a file</td>
+<td><code>data.asfreq("MS")</code> or <code>data.to_period("M")</code>, see <a href="#calendar-frequencies">Calendar frequencies</a></td>
+</tr>
+<tr class="even">
+<td></td>
+<td>Daily data with a time zone across a DST change (steps of 23 h and 25 h), e.g.&nbsp;after <code>tz_localize()</code></td>
+<td><code>data.asfreq("D")</code></td>
+</tr>
+<tr class="odd">
+<td></td>
+<td>Naive local time: the skipped hour in spring (one step of 2 h)</td>
+<td>Attach the time zone, see <a href="#time-zones">Time zones</a></td>
+</tr>
+</tbody>
+</table>
+<p>To see which steps are uneven, count the step sizes and list where they differ from the most common one:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb10"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a>steps <span class="op">=</span> data.index.to_series().diff().iloc[<span class="dv">1</span>:]</span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a>steps.value_counts()  <span class="co"># how many steps of each size</span></span>
+<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a>steps[steps <span class="op">!=</span> steps.mode()[<span class="dv">0</span>]]  <span class="co"># where the steps differ, by the later timestamp</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A single step of 2 h at the end of March in hourly data points to naive local time. Steps of 28 to 31 days point to monthly data without a frequency.</p>
 </section>
 </section>
 <section id="saving-and-loading" class="level2">
 <h2 class="anchored" data-anchor-id="saving-and-loading">Saving and loading</h2>
 <p>Save a configured detector</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a>cd <span class="op">=</span> CombinedDetector([ConstantValueDetector(), RangeDetector()])</span>
-<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a>cd.fit(normal_data)</span>
-<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>cd.save(<span class="st">"detector.joblib"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb11"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a>cd <span class="op">=</span> CombinedDetector([ConstantValueDetector(), RangeDetector()])</span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a>cd.fit(normal_data)</span>
+<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a>cd.save(<span class="st">"detector.joblib"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>… and then later load it from disk</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a>my_detector <span class="op">=</span> tsod.load(<span class="st">"detector.joblib"</span>)</span>
-<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a>my_detector.detect(some_data)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb12"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a>my_detector <span class="op">=</span> tsod.load(<span class="st">"detector.joblib"</span>)</span>
+<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a>my_detector.detect(some_data)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 
 
 </section>
