@@ -23,11 +23,11 @@ SeriesData                    any index, any order
         └── EvenlySpacedData  every index step equal (float steps up to rounding)
 ```
 
-Each detector declares the category it needs in the class attribute `requires` (default `IndexedData`). Only `RangeDetector` and `CombinedDetector` declare `SeriesData`: Range never reads the index, and Combined leaves the check to its detectors. The default is `IndexedData` rather than `SeriesData`, so a custom detector accepts an index of strings or other objects only when its author says so. The base class checks the category against `requires` and raises `UnsupportedIndexError`, `UnsortedIndexError`, `DuplicateIndexError` or `UnevenSpacingError`. `UnevenSpacingError` reports facts only: how many steps differ from the most common step, that step, and the first pair of index values with another step. How to make the steps equal is left to the user guide.
+Each detector declares the category it needs in the class attribute `requires` (default `IndexedData`). Only `RangeDetector` and `CombinedDetector` declare `SeriesData`: Range never reads the index, and Combined leaves the check to its detectors. The default is `IndexedData` rather than `SeriesData`, so a custom detector accepts an index of strings or other objects only when its author says so. The base class checks the category against `requires` and raises `UnsupportedIndexError`, `UnsortedIndexError`, `DuplicateIndexError` or `UnevenSpacingError`. Each error states the requirement the data does not meet, and nothing more: no description of the data and no suggested fix. How to fix the data is left to the user guide.
 
 `_fit()` and `_detect()` always receive the category object, hinted as `data: SeriesData`, and read the pandas data from `data.frame` or `data.series`.
 
-`SortedData` excludes duplicate index values. Detectors that compare neighbours would otherwise divide by a zero time step or count a repeated timestamp as a step, so duplicates raise `DuplicateIndexError` up front, with a hint to combine them (`data.groupby(level=0).mean()`). `RangeDetector` looks at each value on its own and still accepts them.
+`SortedData` excludes duplicate index values. Detectors that compare neighbours would otherwise divide by a zero time step or count a repeated timestamp as a step, so duplicates raise `DuplicateIndexError` up front. `RangeDetector` looks at each value on its own and still accepts them.
 
 Even spacing is strict for every index type: all steps must be equal. Datetime, timedelta, period and integer steps are compared as integers, so they are exact, also above 2**53. Float steps may differ by floating-point rounding only (agreed in the PR #102 review): a float index with step 0.1 is stored rounded, and its steps differ in the last bits. Two float steps count as equal when they differ by at most 4 ULP (unit in the last place) of the largest index value M. The bound follows from the float format: each value is off by at most ½ ULP of M and the subtraction rounds by at most 1 ULP of M, so a step is off by at most 2 ULP and two equal steps differ by at most 4 ULP. It is not a tuning parameter, and it keeps "every step is equal" meaning the same for every index type: steps that are equal on paper are accepted, measurable jitter is not.
 
@@ -57,7 +57,7 @@ Even spacing is strict for every index type: all steps must be equal. Datetime, 
 
 ## Consequences
 
-**Positive**: Requirements are visible in one line per detector and enforced in one place. Detectors no longer check the index themselves. Errors are raised before detection and say how to fix the data. Custom detectors get the same checks by setting `requires`. Categorising costs about 3 ms for 1M points with a time index, 7 ms with a float index.
+**Positive**: Requirements are visible in one line per detector and enforced in one place. Detectors no longer check the index themselves. Errors are raised before detection and say which requirement is not met; the user guide says how to fix the data. Custom detectors get the same checks by setting `requires`. Categorising costs about 3 ms for 1M points with a time index, 7 ms with a float index.
 
 **Negative**:
 

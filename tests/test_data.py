@@ -81,7 +81,37 @@ def test_any_jitter_in_a_time_index_is_uneven(jitter):
 
 
 def test_calendar_months_are_uneven():
-    index = pd.date_range("2020", periods=4, freq="MS")
+    """Without a frequency on the index; tsod never infers one."""
+    index = pd.DatetimeIndex(pd.date_range("2020", periods=4, freq="MS").tolist())
+    assert type(categorize(frame(index))) is SortedData
+
+
+@pytest.mark.parametrize(
+    "index",
+    [
+        pd.date_range("2020", periods=4, freq="MS"),
+        pd.date_range("2020", periods=4, freq="YE"),
+        pd.date_range("2024-03-29", periods=4, freq="D", tz="Europe/Copenhagen"),
+        pd.date_range(
+            "2024-12-20",
+            periods=6,
+            freq=pd.offsets.CustomBusinessDay(holidays=["2024-12-25", "2024-12-26"]),
+        ),
+    ],
+    ids=["months", "years", "days-across-dst", "business-days-with-holidays"],
+)
+def test_calendar_frequency_set_on_the_index_is_even(index):
+    assert index.freq is not None
+    assert type(categorize(frame(index))) is EvenlySpacedData
+
+
+def test_naive_local_time_at_a_dst_change_is_uneven():
+    """Spring in Europe/Copenhagen: the logger skips 02:00."""
+    index = pd.DatetimeIndex(
+        ["2024-03-31 00:00", "2024-03-31 01:00", "2024-03-31 03:00", "2024-03-31 04:00"]
+    )
+    with pytest.raises(ValueError):
+        pd.DatetimeIndex(index, freq="h")  # pandas refuses the frequency
     assert type(categorize(frame(index))) is SortedData
 
 
@@ -185,3 +215,50 @@ def test_date_strings_are_series_data(date_string_index):
 )
 def test_other_index_types_are_series_data(index):
     assert type(categorize(frame(index))) is SeriesData
+
+
+def sorted_data(index) -> SortedData:
+    data = categorize(frame(index))
+    assert isinstance(data, SortedData)
+    return data
+
+
+@pytest.mark.parametrize("unit", ["s", "ms", "ns"])
+def test_datetime_steps_are_timedeltas_in_the_resolution_of_the_index(unit):
+    index = pd.date_range("2020", periods=3, freq="10min", unit=unit)
+    steps = sorted_data(index).index_steps
+    assert steps.dtype == np.dtype(f"m8[{unit}]")
+    assert (steps == np.timedelta64(10, "m")).all()
+
+
+def test_datetime_steps_across_dst_are_the_time_that_passes(
+    datetime_index_across_dst,
+):
+    steps = sorted_data(datetime_index_across_dst).index_steps
+    assert (steps == np.timedelta64(1, "h")).all()
+
+
+def test_datetime_steps_with_a_calendar_frequency_are_the_time_that_passes():
+    """A monthly freq on the index does not make every step one month."""
+    index = pd.date_range("2020-01", periods=4, freq="MS")
+    steps = sorted_data(index).index_steps
+    assert (steps == np.array([31, 29, 31], dtype="m8[D]")).all()
+
+
+@pytest.mark.parametrize(
+    ("freq", "step"),
+    [("M", 1), ("h", 1), ("2h", 2), ("Q", 1), ("Y", 1)],
+)
+def test_period_steps_count_base_units_of_the_frequency(freq, step):
+    """One month is one step, whatever its length; "2h" counts hours."""
+    index = pd.period_range("2020-01", periods=5, freq=freq)
+    steps = sorted_data(index).index_steps
+    assert steps.dtype == np.int64
+    assert (steps == step).all()
+
+
+def test_numeric_steps_keep_the_dtype_of_the_index():
+    assert sorted_data(pd.Index([0, 2, 5])).index_steps.tolist() == [2, 3]
+    float_steps = sorted_data(pd.Index([0.0, 0.5, 2.0])).index_steps
+    assert float_steps.dtype == np.float64
+    assert float_steps.tolist() == [0.5, 1.5]
