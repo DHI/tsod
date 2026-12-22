@@ -24,6 +24,7 @@ from tsod import (
     HampelDetector,
     RangeDetector,
     RollingStandardDeviationDetector,
+    SeasonalProfileDetector,
 )
 from tsod.custom_exceptions import WrongInputDataTypeError
 
@@ -35,6 +36,9 @@ DETECTORS = {
     "ConstantValue": ConstantValueDetector,
     "RollingStd": RollingStandardDeviationDetector,
     "Hampel": HampelDetector,
+    # 48 hourly points with NaN at 3, 10, 11 and 30: period 8 leaves the 4
+    # values per slot that fit() needs
+    "SeasonalProfile": lambda: SeasonalProfileDetector(period=8),
     "Combined": lambda: CombinedDetector([RangeDetector(), DiffDetector()]),
 }
 
@@ -112,7 +116,8 @@ def test_nan_is_not_flagged(name, normal_with_nans_and_spike):
 @pytest.mark.parametrize("name", DETECTORS)
 def test_all_nan_flags_nothing(name, normal_with_nans_and_spike):
     all_nan = pd.Series(np.nan, index=normal_with_nans_and_spike.index, name="value")
-    assert not DETECTORS[name]().detect(all_nan).any()
+    detector = DETECTORS[name]().fit(normal_with_nans_and_spike)
+    assert not detector.detect(all_nan).any()
 
 
 @pytest.mark.parametrize("name", DETECTORS)
@@ -149,9 +154,9 @@ def test_save_and_load(name, path_type, normal_with_nans_and_spike, tmp_path):
 
 
 @pytest.mark.parametrize("name", DETECTORS)
-def test_detect_empty_returns_empty_bool(name):
+def test_detect_empty_returns_empty_bool(name, normal_with_nans_and_spike):
     empty = pd.Series([], dtype=float, index=pd.DatetimeIndex([]), name="value")
-    result = DETECTORS[name]().detect(empty)
+    result = DETECTORS[name]().fit(normal_with_nans_and_spike).detect(empty)
     assert len(result) == 0
     assert result.dtype == bool
 

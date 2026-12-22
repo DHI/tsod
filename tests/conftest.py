@@ -42,6 +42,17 @@ def water_level():
     )
 
 
+@pytest.fixture
+def daily_cycle():
+    """Hourly flow over 14 days: a daily sine cycle (5 to 15) plus small seeded noise.
+
+    On a RangeIndex, so position and label are the same.
+    """
+    rng = np.random.default_rng(42)
+    profile = 10 + 5 * np.sin(2 * np.pi * np.arange(24) / 24)
+    return pd.Series(np.tile(profile, 14) + rng.normal(0, 0.1, 24 * 14), name="flow")
+
+
 # --- Small series ---------------------------------------------------------------
 
 

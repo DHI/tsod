@@ -48,3 +48,7 @@ class DuplicateIndexError(ValueError):
 
 class UnevenSpacingError(ValueError):
     """A detector that requires evenly spaced data got unevenly spaced data."""
+
+
+class GridMismatchError(ValueError):
+    """The index of the data to detect is not on the grid of the data the detector was fitted on."""
