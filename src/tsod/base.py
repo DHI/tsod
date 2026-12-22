@@ -187,7 +187,8 @@ class Detector(ABC):
         assert isinstance(data, SortedData)
         raise UnevenSpacingError(
             f"{type(self).__name__} counts data points and requires evenly "
-            "spaced data: all index steps equal."
+            "spaced data: all index steps equal, or a DatetimeIndex with "
+            "`freq` set."
         )
 
     def _unsupported_index_error(self, index: pd.Index) -> UnsupportedIndexError:

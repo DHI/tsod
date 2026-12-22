@@ -55,7 +55,8 @@ def test_uneven_spacing_error_states_the_requirement_only(
         UnevenSpacingError,
         match=(
             r"^HampelDetector counts data points and requires evenly spaced "
-            r"data: all index steps equal\.$"
+            r"data: all index steps equal, or a DatetimeIndex with `freq` "
+            r"set\.$"
         ),
     ):
         HampelDetector().detect(smooth.set_axis(datetime_index_one_missing))
@@ -67,6 +68,21 @@ def test_monthly_resample_output_is_accepted(detector):
         np.arange(400.0), index=pd.date_range("2020-01-01", periods=400, freq="D")
     )
     detector.detect(daily.resample("ME").mean())
+
+
+@pytest.mark.parametrize("detector", EVEN_SPACING, ids=name)
+def test_monthly_data_without_freq_is_refused(detector, tmp_path):
+    """A CSV round-trip drops `freq`; month lengths then differ."""
+    daily = pd.Series(
+        np.arange(400.0), index=pd.date_range("2020-01-01", periods=400, freq="D")
+    )
+    path = tmp_path / "monthly.csv"
+    daily.resample("ME").mean().to_csv(path)
+    monthly = pd.read_csv(path, index_col=0, parse_dates=True).iloc[:, 0]
+    assert isinstance(monthly.index, pd.DatetimeIndex)
+    assert monthly.index.freq is None
+    with pytest.raises(UnevenSpacingError, match=name(detector)):
+        detector.detect(monthly)
 
 
 def test_resampled_data_is_accepted(smooth, datetime_index_one_missing):

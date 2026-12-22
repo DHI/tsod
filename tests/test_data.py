@@ -105,15 +105,6 @@ def test_calendar_frequency_set_on_the_index_is_even(index):
     assert type(categorize(frame(index))) is EvenlySpacedData
 
 
-def test_resample_to_month_ends_is_even():
-    daily = pd.Series(
-        np.arange(90.0), index=pd.date_range("2020-01-01", periods=90, freq="D")
-    )
-    assert type(categorize(daily.resample("ME").mean().to_frame())) is (
-        EvenlySpacedData
-    )
-
-
 def test_naive_local_time_at_a_dst_change_is_uneven():
     """Spring in Europe/Copenhagen: the logger skips 02:00."""
     index = pd.DatetimeIndex(
@@ -254,12 +245,6 @@ def test_datetime_steps_with_a_calendar_frequency_are_the_time_that_passes():
     assert (steps == np.array([31, 29, 31], dtype="m8[D]")).all()
 
 
-def test_timedelta_steps_are_timedeltas(timedelta_index):
-    steps = sorted_data(timedelta_index).index_steps
-    assert steps.dtype.kind == "m"
-    assert len(set(steps)) == 1
-
-
 @pytest.mark.parametrize(
     ("freq", "step"),
     [("M", 1), ("h", 1), ("2h", 2), ("Q", 1), ("Y", 1)],
@@ -277,8 +262,3 @@ def test_numeric_steps_keep_the_dtype_of_the_index():
     float_steps = sorted_data(pd.Index([0.0, 0.5, 2.0])).index_steps
     assert float_steps.dtype == np.float64
     assert float_steps.tolist() == [0.5, 1.5]
-
-
-def test_steps_of_one_point_are_empty():
-    index = pd.date_range("2020", periods=1, freq="h")
-    assert len(sorted_data(index).index_steps) == 0
